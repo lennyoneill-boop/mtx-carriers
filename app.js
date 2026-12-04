@@ -34,6 +34,19 @@ function confirmDlg(msg, okLabel = "Delete") {
   });
 }
 const copyText = async (t) => { try { await navigator.clipboard.writeText(t); toast("Copied " + t); } catch (e) { toast("Could not copy", true); } };
+const ICO = {
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+  auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>',
+};
+const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICO[n]}</svg>`;
+const THEMES = ["auto", "light", "dark"];
+const getTheme = () => { try { return localStorage.getItem("mtx_theme") || "auto"; } catch (e) { return "auto"; } };
+function setTheme(t) { try { localStorage.setItem("mtx_theme", t); } catch (e) { /* ignore */ } if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; }
 const fmtD = (d) => (d ? String(d).slice(0, 10) : "");
 function nextId(prefix, width, ids) {
   let max = 0;
@@ -232,7 +245,9 @@ function shell(active, body) {
   const cur = (k) => (active === k ? ' aria-current="page"' : "");
   $app.innerHTML = `<a class="skip" href="#main" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to content</a><header class="top"><span class="logo">MTX Carriers</span>
     <nav aria-label="Main"><a href="#/" class="${active === "home" ? "on" : ""}"${cur("home")}>Search</a><a href="#/new" class="${active === "new" ? "on" : ""}"${cur("new")}>Add</a><a href="#/data" class="${active === "data" ? "on" : ""}"${cur("data")}>Import</a></nav>
-    <button class="small" id="signout">Sign out</button></header><main id="main" tabindex="-1">${body}</main>`;
+    <button class="small icon" id="theme"></button><button class="small" id="signout">Sign out</button></header><main id="main" tabindex="-1">${body}</main>`;
+  const paintTheme = () => { const t = getTheme(); const b = $("#theme"); b.innerHTML = ico(t === "auto" ? "auto" : t === "light" ? "sun" : "moon"); b.setAttribute("aria-label", `Theme: ${t}. Click to change.`); b.title = `Theme: ${t}`; };
+  paintTheme(); $("#theme").onclick = () => { setTheme(THEMES[(THEMES.indexOf(getTheme()) + 1) % 3]); paintTheme(); toast("Theme: " + getTheme()); };
   $("#signout").onclick = async () => { await sb.auth.signOut(); };
 }
 
@@ -242,7 +257,15 @@ function viewHome() {
   const f = UI.f;
   const sel = (id, label, opts, sec) => `<div class="${sec ? "sec" : ""}"><label for="${id}">${label}</label><select id="${id}">${opts}</select></div>`;
   const o = (arr, cur) => arr.map(([v, t]) => `<option value="${v}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("");
+  const nTot = S.carriers.length, nQ = S.carriers.filter((c) => c.qualified).length, nEm = S.carriers.filter((c) => hasEmail(c.carrier_id)).length, nRamp = S.carriers.filter((c) => c.best_tier && c.best_tier <= 3).length;
+  const GOAL = 500;
   shell("home", `
+    <div class="stats">
+      <div class="stat"><div class="v">${nTot}</div><div class="l">carriers of ${GOAL} goal</div><div class="pbar" role="progressbar" aria-valuenow="${nTot}" aria-valuemax="${GOAL}"><i style="width:${Math.min(100, Math.round((nTot / GOAL) * 100))}%"></i></div></div>
+      <button class="stat" data-stat="q"><div class="v">${nQ}</div><div class="l">qualified (tier 1-4)</div></button>
+      <button class="stat" data-stat="email"><div class="v">${nEm}</div><div class="l">with an email</div></button>
+      <div class="stat"><div class="v">${nRamp}</div><div class="l">ramps confirmed (tier 1-3)</div></div>
+    </div>
     <input class="search" type="search" id="q" aria-label="Search carriers" placeholder="Search name, city, MC/DOT, phone, email" value="${esc(UI.q)}" autocomplete="off">
     <div class="card filters ${UI.fopen ? "open" : ""}" id="filters">
       <div class="fhead"><button id="ftoggle" aria-expanded="${UI.fopen}"><span class="d-only">More filters</span><span class="m-only">Filters</span> <span class="fcount" id="fcount"></span></button><span class="spacer"></span><button class="small" id="clear">Clear filters</button></div>
@@ -264,6 +287,7 @@ function viewHome() {
   const upd = () => { UI.q = $("#q").value; for (const k of ["from", "to", "base", "tier", "ramps", "status", "load", "cross", "contact", "stale"]) UI.f[k] = $("#f_" + k).value; UI.sort = $("#f_sort").value; UI.limit = 300; saveFilters(); renderResults(); };
   let t; $("#q").oninput = () => { clearTimeout(t); t = setTimeout(upd, 150); };
   $$(".filters select").forEach((s) => (s.onchange = upd));
+  $$("[data-stat]").forEach((b) => (b.onclick = () => { UI.f = {}; if (b.dataset.stat === "q") UI.f.tier = "q"; else UI.f.contact = "email"; UI.q = ""; saveFilters(); viewHome(); }));
   $("#ftoggle").onclick = () => { UI.fopen = !UI.fopen; $("#filters").classList.toggle("open", UI.fopen); $("#ftoggle").setAttribute("aria-expanded", UI.fopen); };
   $("#clear").onclick = () => { UI.q = ""; UI.f = {}; UI.sel.clear(); UI.limit = 300; saveFilters(); viewHome(); };
   renderResults();
@@ -284,11 +308,11 @@ function renderResults() {
       const k = primaryContact(c.carrier_id); const sa = (IDX.service[c.carrier_id] || []).map((r) => r.region_code);
       const em = hasEmail(c.carrier_id);
       const ver = c.last_verified_date ? `verified ${fmtD(c.last_verified_date)}` : "not verified";
-      return `<tr class="clickable" data-id="${c.carrier_id}"><td class="selc"><label><input type="checkbox" class="sel" data-id="${c.carrier_id}" aria-label="Select ${esc(c.legal_name)}" ${UI.sel.has(c.carrier_id) ? "checked" : ""}></label></td>
-      <td class="nm"><a href="#/carrier/${esc(c.carrier_id)}" style="color:inherit"><b>${esc(c.legal_name)}</b></a><div class="mute small">${esc(c.authority_ref || "")} ${c.status !== "Prospect" ? `<span class="badge">${esc(c.status)}</span>` : ""}</div><div class="mute small">${esc(ver)}</div></td>
-      <td class="base">${esc([c.base_city, c.base_region].filter(Boolean).join(", "))}</td>
+      return `<tr class="clickable" data-id="${c.carrier_id}" data-tier="${c.best_tier || 0}"><td class="selc"><label><input type="checkbox" class="sel" data-id="${c.carrier_id}" aria-label="Select ${esc(c.legal_name)}" ${UI.sel.has(c.carrier_id) ? "checked" : ""}></label></td>
+      <td class="nm"><a href="#/carrier/${esc(c.carrier_id)}" style="color:inherit"><b>${esc(c.legal_name)}</b></a><div class="mute small"><span class="mono">${esc(c.authority_ref || "")}</span> ${c.status !== "Prospect" ? `<span class="badge">${esc(c.status)}</span>` : ""}</div><div class="mute small ic">${ico("check")}${esc(ver)}</div></td>
+      <td class="base"><span class="ic">${ico("pin")}${esc([c.base_city, c.base_region].filter(Boolean).join(", ") || "-")}</span></td>
       <td class="tier">${tierBadge(c.best_tier)}</td>
-      <td class="ct small">${k ? `${k.phone ? `<a href="tel:${esc(k.phone)}">${esc(k.phone)}</a>` : ""}${k.email ? `<a href="mailto:${esc(k.email)}">${esc(k.email)}</a>` : ""}${!em ? '<span class="mute">no email</span>' : ""}${!k.phone && !k.email ? '<span class="mute">no phone or email</span>' : ""}` : '<span class="mute">no contact</span>'}</td>
+      <td class="ct small">${k ? `${k.phone ? `<a class="ic" href="tel:${esc(k.phone)}">${ico("phone")}${esc(k.phone)}</a>` : ""}${k.email ? `<a class="ic" href="mailto:${esc(k.email)}">${ico("mail")}${esc(k.email)}</a>` : ""}${!em ? '<span class="mute">no email</span>' : ""}${!k.phone && !k.email ? '<span class="mute">no phone or email</span>' : ""}` : '<span class="mute">no contact</span>'}</td>
       ${anyCov ? `<td class="cov small">${notSet ? '<span class="badge t4">service area not set</span>' : esc(sa.slice(0, 8).join(" ")) + (sa.length > 8 ? " +" + (sa.length - 8) : "")}</td>` : ""}</tr>`;
     }).join("") + `</tbody></table>` + (rows.length > shown.length ? `<div class="count">Showing ${shown.length} of ${rows.length}. <button class="small" id="more">Show 300 more</button></div>` : "");
   const more = $("#more"); if (more) more.onclick = () => { UI.limit += 300; renderResults(); };
@@ -353,7 +377,7 @@ async function viewCarrier(id, isNew = false) {
   shell(isNew ? "new" : "home", `
     <div class="row" style="margin-bottom:6px"><a href="#/" class="btn small">&larr; Search</a><span class="spacer"></span>${isNew ? "" : `<span class="badge">${esc(c.carrier_id)}</span> ${tierBadge(c.best_tier)} ${c.send_wave ? `<span class="badge">${esc(c.send_wave)}</span>` : ""}`}</div>
     <h1>${isNew ? "Add carrier" : esc(c.legal_name)}</h1>
-    ${isNew ? "" : `<div class="mute small" style="margin:-6px 0 10px">${esc([c.base_city, c.base_region].filter(Boolean).join(", "))}${c.authority_ref ? ` &middot; ${esc(c.authority_ref)} <button class="small" id="copyAuth" aria-label="Copy authority number">Copy</button>` : ""}</div>
+    ${isNew ? "" : `<div class="mute small" style="margin:-6px 0 10px">${esc([c.base_city, c.base_region].filter(Boolean).join(", "))}${c.authority_ref ? ` &middot; <span class="mono">${esc(c.authority_ref)}</span> <button class="small" id="copyAuth" aria-label="Copy authority number">Copy</button>` : ""}</div>
     <div class="actions">${callBtns}<span class="spacer"></span>
       <details class="menu"><summary aria-label="More actions">&hellip;</summary><div class="pop"><button class="danger small" id="delCarrier">Delete carrier</button></div></details></div>`}
     ${isNew ? "" : `
