@@ -245,11 +245,136 @@ function filtered() {
 function shell(active, body) {
   const cur = (k) => (active === k ? ' aria-current="page"' : "");
   $app.innerHTML = `<a class="skip" href="#main" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to content</a><header class="top"><span class="logo">MTX Carriers</span>
-    <nav aria-label="Main"><a href="#/" class="${active === "home" ? "on" : ""}"${cur("home")}>Search</a><a href="#/new" class="${active === "new" ? "on" : ""}"${cur("new")}>Add</a><a href="#/data" class="${active === "data" ? "on" : ""}"${cur("data")}>Import</a></nav>
+    <nav aria-label="Main"><a href="#/" class="${active === "home" ? "on" : ""}"${cur("home")}>Search</a><a href="#/new" class="${active === "new" ? "on" : ""}"${cur("new")}>Add</a><a href="#/notes" class="${active === "notes" ? "on" : ""}"${cur("notes")}>Call notes</a><a href="#/data" class="${active === "data" ? "on" : ""}"${cur("data")}>Import</a></nav>
     <button class="small icon" id="theme"></button><button class="small" id="signout">Sign out</button></header><main id="main" tabindex="-1">${body}</main>`;
   const paintTheme = () => { const t = getTheme(); const b = $("#theme"); b.innerHTML = ico(t === "auto" ? "auto" : t === "light" ? "sun" : "moon"); b.setAttribute("aria-label", `Theme: ${t}. Click to change.`); b.title = `Theme: ${t}`; };
   paintTheme(); $("#theme").onclick = () => { setTheme(THEMES[(THEMES.indexOf(getTheme()) + 1) % 3]); paintTheme(); toast("Theme: " + getTheme()); };
   $("#signout").onclick = async () => { await sb.auth.signOut(); };
+}
+
+
+// ---------- call notes ----------
+const d10 = (p) => String(p || "").replace(/\D/g, "").slice(-10);
+function matchCarrier(h) {
+  const out = new Map();
+  const bump = (id, sc, why) => { const o = out.get(id) || { id, sc: 0, why: [] }; o.sc += sc; o.why.push(why); out.set(id, o); };
+  const ph = d10(h.phone);
+  if (ph.length === 10) S.contacts.forEach((k) => { if (d10(k.phone) === ph) bump(k.carrier_id, 5, "phone number"); });
+  const em = String(h.email || "").toLowerCase();
+  if (em) S.contacts.forEach((k) => { if (String(k.email || "").toLowerCase() === em) bump(k.carrier_id, 5, "email"); });
+  const norm = (t) => String(t || "").toLowerCase().replace(/&/g, " and ").replace(/\b(ltd|inc|llc|corp|co|limited|transport|transportation|trucking|logistics|the)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+  const n = norm(h.name);
+  if (n.length > 2) S.carriers.forEach((c) => { const m = norm(c.legal_name); if (!m) return; if (m === n) bump(c.carrier_id, 4, "name"); else if (m.includes(n) || n.includes(m)) bump(c.carrier_id, 2, "similar name"); });
+  return [...out.values()].sort((a, b) => b.sc - a.sc).slice(0, 5);
+}
+const STEP_CLAIMS = ["Step deck with ramps", "Step deck (ramps unknown)"];
+function buildProposals(c, r, notesText) {
+  const items = [];
+  const id = c.carrier_id, d = /^\d{4}-\d{2}-\d{2}$/.test(r.call_date || "") ? r.call_date : today();
+  const ct = r.contact || {};
+  const known = S.contacts.filter((k) => k.carrier_id === id);
+  let contact = known.find((k) => (ct.email && String(k.email || "").toLowerCase() === ct.email.toLowerCase()) || (ct.phone && d10(k.phone) === d10(ct.phone))) || null;
+  if (ct.email && !contact) {
+    items.push({ label: `Add contact: ${esc(ct.name || "(no name)")} &lt;${esc(ct.email)}&gt;${ct.phone ? " " + esc(ct.phone) : ""}`, on: true, key: "newContact", run: async (ctx) => {
+      const cid = nextId("K", 5, ctx.k); ctx.k.push(cid);
+      const { error } = await sb.from("contact").insert({ contact_id: cid, carrier_id: id, contact_name: ct.name || null, role: ct.role || "Unknown", phone: ct.phone || null, phone_type: "Unknown", email: ct.email, email_status: "Unverified", is_primary: !known.some((k) => k.is_primary), preferred_channel: "Email", consent_basis: "Implied (published business address)", opt_out: false, notes: `Given on call ${d}.` });
+      if (error) throw error; ctx.contactId = cid;
+    } });
+  } else if (contact && ct.name && !contact.contact_name) {
+    items.push({ label: `Set contact name on ${esc(contact.email || contact.phone)}: ${esc(ct.name)}`, on: true, run: async () => { const { error } = await sb.from("contact").update({ contact_name: ct.name }).eq("contact_id", contact.contact_id); if (error) throw error; } });
+  } else if (!contact && ct.phone && !known.some((k) => d10(k.phone) === d10(ct.phone))) {
+    items.push({ label: `Add phone contact: ${esc(ct.name || "(no name)")} ${esc(ct.phone)}`, on: true, key: "newContact", run: async (ctx) => {
+      const cid = nextId("K", 5, ctx.k); ctx.k.push(cid);
+      const { error } = await sb.from("contact").insert({ contact_id: cid, carrier_id: id, contact_name: ct.name || null, role: ct.role || "Unknown", phone: ct.phone, phone_type: "Unknown", email_status: "Unverified", is_primary: !known.some((k) => k.is_primary), preferred_channel: "Phone", consent_basis: "Implied (published business address)", opt_out: false, notes: `Given on call ${d}.` });
+      if (error) throw error; ctx.contactId = cid;
+    } });
+  }
+  if (r.ramps === "yes") {
+    items.push({ label: `Evidence: <b>Step deck with ramps</b>, tier 2 (said on a call). ${esc(r.ramps_detail || "")}`, on: true, run: async (ctx) => {
+      const eid = nextId("E", 5, ctx.e); ctx.e.push(eid);
+      const { error } = await sb.from("evidence").insert({ evidence_id: eid, carrier_id: id, claim: "Step deck with ramps", evidence_tier: 2, source_type: "Phone call", source_ref: `Phone call, ${r.caller || "Matrix"}, ${d}`, observed_date: d, observed_by: r.caller || null, detail: r.ramps_detail || null });
+      if (error) throw error;
+    } });
+  } else if (r.ramps === "no") {
+    const rows = (IDX.evidence[id] || []).filter((e) => STEP_CLAIMS.includes(e.claim) && e.evidence_tier >= 3);
+    const strong = (IDX.evidence[id] || []).some((e) => e.evidence_tier <= 2 && e.claim === "Step deck with ramps");
+    items.push({ label: `Evidence: they said <b>no ramps</b>. Downgrade ${rows.length} step-deck record(s) to Lead only (tier 5) so they stop qualifying.${strong ? " <b>Warning: they already have tier 1-2 ramp evidence; those are left alone.</b>" : ""}`, on: !strong, run: async () => {
+      for (const e of rows) { const { error } = await sb.from("evidence").update({ claim: "Lead only", evidence_tier: 5, source_type: "Phone call", source_ref: `Phone call, ${r.caller || "Matrix"}, ${d}`, detail: `Carrier said no ramps on call ${d}. ${r.ramps_detail || ""}`.trim() }).eq("evidence_id", e.evidence_id); if (error) throw error; }
+    } });
+  }
+  (r.trailers || []).forEach((t) => {
+    const rs = t.ramps === "yes" ? "Yes" : t.ramps === "no" ? "No" : "Unknown";
+    items.push({ label: `Trailer: ${esc(t.type)} x${t.units ?? "?"}, ramps ${rs}${t.note ? " (" + esc(t.note) + ")" : ""}`, on: true, run: async (ctx) => {
+      const tid = nextId("T", 4, ctx.t); ctx.t.push(tid);
+      const { error } = await sb.from("trailer").insert({ trailer_id: tid, carrier_id: id, trailer_type: t.type === "Other" ? "Other" : t.type, ramp_status: rs, ownership: "Unknown", unit_count: t.units ?? null, last_verified_date: d, notes: `${t.note ? t.note + ". " : ""}From call ${d}.` });
+      if (error) throw error;
+    } });
+  });
+  const have = new Set((IDX.service[id] || []).map((x) => x.region_code));
+  const regs = (r.service_regions || []).map((x) => String(x).toUpperCase()).filter((x) => S.regions.some((g) => g.code === x));
+  if (regs.length) items.push({ label: `Service area: confirm ${regs.map((x) => esc(x) + (have.has(x) ? "" : " (new)")).join(", ")}`, on: true, run: async () => { const { error } = await sb.from("service_area").upsert(regs.map((x) => ({ carrier_id: id, region_code: x, guessed: false })), { onConflict: "carrier_id,region_code" }); if (error) throw error; } });
+  if (r.carrier_note) items.push({ label: `Add to carrier notes: ${esc(r.carrier_note)}`, on: true, run: async () => { const { error } = await sb.from("carrier").update({ notes: `${c.notes || ""} Call ${d}: ${r.carrier_note}`.trim(), last_verified_date: d }).eq("carrier_id", id); if (error) throw error; } });
+  else items.push({ label: `Set last verified to ${d}`, on: true, run: async () => { const { error } = await sb.from("carrier").update({ last_verified_date: d }).eq("carrier_id", id); if (error) throw error; } });
+  items.unshift({ label: `Log the call: <b>${esc(r.outcome || "Call")}</b>. ${esc(r.summary || "")}${r.next_steps ? " Next: " + esc(r.next_steps) : ""}`, on: true, run: async (ctx) => {
+    const { data: last, error: e0 } = await sb.from("interaction").select("interaction_id").order("interaction_id", { ascending: false }).limit(1);
+    if (e0) throw e0;
+    const iid = nextId("I", 5, (last || []).map((x) => x.interaction_id));
+    const { error } = await sb.from("interaction").insert({ interaction_id: iid, carrier_id: id, interaction_date: d, contact_id: (contact && contact.contact_id) || ctx.contactId || null, channel: "Phone", direction: r.direction === "Inbound" ? "Inbound" : "Outbound", outcome: (r.outcome || "Call").slice(0, 120), logged_by: r.caller || null, notes: `${r.summary || ""}${r.next_steps ? " Next: " + r.next_steps : ""}`.trim() });
+    if (error) throw error;
+  } });
+  return items;
+}
+function viewNotes() {
+  shell("notes", `<h1>Call notes</h1>
+    <div class="card"><div class="small mute" style="margin-bottom:8px">Paste a call summary. Claude reads it and suggests updates to the carrier. Nothing is saved until you review and apply.</div>
+      <label for="cn">Call notes</label><textarea id="cn" rows="10" placeholder="Paste the call notes here"></textarea>
+      <div class="row" style="margin-top:10px"><button class="primary" id="cnGo" type="button">Read notes</button><span id="cnSt" class="small mute" role="status"></span></div></div>
+    <div id="cnOut"></div>`);
+  const out = $("#cnOut");
+  const state = { r: null, carrier: null };
+  const renderProps = () => {
+    const box = $("#props"); if (!box) return;
+    if (!state.carrier) { box.innerHTML = `<div class="small mute">Pick a carrier above to see the suggested updates.</div>`; return; }
+    const items = (state.items = buildProposals(state.carrier, state.r, $("#cn").value));
+    box.innerHTML = `<h2 style="margin:0 0 8px">Suggested updates for ${esc(state.carrier.legal_name)} <span class="badge">${esc(state.carrier.carrier_id)}</span></h2>
+      ${items.map((it, i) => `<label class="check" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" data-i="${i}" ${it.on ? "checked" : ""}><span>${it.label}</span></label>`).join("")}
+      <div class="row" style="margin-top:10px"><button class="primary" id="cnApply" type="button">Apply selected</button><a class="btn" href="#/carrier/${esc(state.carrier.carrier_id)}">Open carrier</a></div>`;
+    $("#cnApply").onclick = async () => {
+      const chosen = items.filter((_, i) => $(`#props input[data-i="${i}"]`).checked);
+      if (!chosen.length) return toast("Nothing selected", true);
+      const btn = $("#cnApply"); btn.disabled = true;
+      const ctx = { k: S.contacts.map((x) => x.contact_id), e: S.evidence.map((x) => x.evidence_id), t: S.trailers.map((x) => x.trailer_id), contactId: null };
+      let done = 0;
+      // contact changes first so the call log can link to the new contact
+      const ordered = [...chosen].sort((a, b) => (b.key === "newContact") - (a.key === "newContact") || (/Log the call/.test(a.label) ? 1 : 0) - (/Log the call/.test(b.label) ? 1 : 0));
+      for (const it of ordered) { try { await it.run(ctx); done++; } catch (e) { toast(`Stopped after ${done} of ${chosen.length}: ${e.message}`, true); break; } }
+      await loadAll();
+      if (done === chosen.length) { toast(`Applied ${done} update${done === 1 ? "" : "s"}`); location.hash = "#/carrier/" + state.carrier.carrier_id; } else { btn.disabled = false; state.carrier = S.carriers.find((x) => x.carrier_id === state.carrier.carrier_id); renderProps(); }
+    };
+  };
+  $("#cnGo").onclick = async () => {
+    const notes = $("#cn").value.trim();
+    if (notes.length < 20) return toast("Paste the call notes first", true);
+    const btn = $("#cnGo"), st = $("#cnSt"); btn.disabled = true; st.innerHTML = `<span class="spinner"></span>Reading...`; out.innerHTML = "";
+    const { data, error } = await sb.functions.invoke("parse-call-notes", { body: { notes } });
+    btn.disabled = false; st.textContent = "";
+    if (error || !data || data.error) { out.innerHTML = `<div class="card"><b>Could not read the notes.</b> ${esc((data && data.error) || (error && error.message) || "Unknown error")}</div>`; return; }
+    const r = (state.r = data.result); state.carrier = null;
+    const cands = matchCarrier(r.carrier_hint || {});
+    const ctt = r.contact || {};
+    out.innerHTML = `<div class="card"><h2 style="margin:0 0 6px">What I understood</h2>
+      <div class="small">${esc(r.summary || "")}</div>
+      <div class="small mute" style="margin-top:6px">Caller: ${esc(r.caller || "?")} &middot; Spoke with: ${esc(ctt.name || "?")} &middot; Ramps: <b>${esc(r.ramps)}</b> &middot; Call date: ${esc(r.call_date || "today")}</div>
+      ${(r.uncertainties || []).length ? `<div class="small" style="margin-top:8px"><b>Unclear:</b> ${(r.uncertainties || []).map(esc).join("; ")}</div>` : ""}</div>
+      <div class="card"><h2 style="margin:0 0 6px">Which carrier?</h2>
+      ${cands.length ? `<div class="small mute" style="margin-bottom:6px">Matches found${r.carrier_hint && r.carrier_hint.name ? ` for "${esc(r.carrier_hint.name)}"` : ""}:</div><div class="chips" id="cands">${cands.map((m) => { const c = S.carriers.find((x) => x.carrier_id === m.id); return c ? `<button type="button" class="chip" data-id="${esc(c.carrier_id)}" title="matched on ${esc(m.why.join(", "))}">${esc(c.legal_name)} (${esc(c.carrier_id)})</button>` : ""; }).join("")}</div>` : `<div class="small mute" style="margin-bottom:6px">No match found automatically. Search below.</div>`}
+      <label for="cpick" style="margin-top:8px">Or search by name</label><input id="cpick" list="cpl" placeholder="Start typing a carrier name"><datalist id="cpl">${S.carriers.map((c) => `<option value="${esc(c.legal_name)} [${esc(c.carrier_id)}]">`).join("")}</datalist></div>
+      <div class="card" id="props"><div class="small mute">Pick a carrier above to see the suggested updates.</div></div>`;
+    const pick = (cid) => { state.carrier = S.carriers.find((x) => x.carrier_id === cid) || null; $$("#cands .chip").forEach((b) => b.classList.toggle("on", b.dataset.id === cid)); renderProps(); };
+    $$("#cands .chip").forEach((b) => (b.onclick = () => pick(b.dataset.id)));
+    $("#cpick").onchange = (e) => { const m = String(e.target.value).match(/\[(C\d+)\]\s*$/); if (m) pick(m[1]); };
+    if (cands.length && cands[0].sc >= 5 && (cands.length === 1 || cands[0].sc > cands[1].sc)) pick(cands[0].id);
+  };
 }
 
 // ---------- home ----------
@@ -616,6 +741,7 @@ async function route() {
   const h = location.hash || "#/";
   if (h.startsWith("#/carrier/")) return viewCarrier(decodeURIComponent(h.slice(10)));
   if (h === "#/new") return viewCarrier(null, true);
+  if (h === "#/notes") return viewNotes();
   if (h === "#/data") return viewData();
   viewHome();
 }
