@@ -580,5 +580,14 @@ async function route() {
   viewHome();
 }
 window.addEventListener("hashchange", route);
-sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { S.loaded = false; viewLogin(); } else if (ev === "SIGNED_IN") route(); });
+let AUTH_UID = null;
+sb.auth.onAuthStateChange((ev, session) => {
+  if (ev === "SIGNED_OUT") { AUTH_UID = null; S.loaded = false; viewLogin(); }
+  else if (ev === "SIGNED_IN") {
+    // supabase-js re-fires SIGNED_IN whenever the tab regains focus; re-rendering then wiped open forms.
+    const uid = session && session.user && session.user.id;
+    if (uid && uid === AUTH_UID) return;
+    AUTH_UID = uid || null; route();
+  }
+});
 route();
