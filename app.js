@@ -48,6 +48,7 @@ const THEMES = ["auto", "light", "dark"];
 const getTheme = () => { try { return localStorage.getItem("mtx_theme") || "auto"; } catch (e) { return "auto"; } };
 function setTheme(t) { try { localStorage.setItem("mtx_theme", t); } catch (e) { /* ignore */ } if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; }
 const fmtD = (d) => (d ? String(d).slice(0, 10) : "");
+const titleCase = (t) => (t || "").toLowerCase().replace(/(^|[\s(&\-/'.])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(Ltd|Inc|Llc|Llp|Corp|Co)\b/g, (w) => ({ Ltd: "Ltd", Inc: "Inc", Llc: "LLC", Llp: "LLP", Corp: "Corp", Co: "Co" })[w]).replace(/'S\b/g, "'s");
 function nextId(prefix, width, ids) {
   let max = 0;
   for (const id of ids) { const n = parseInt(String(id).slice(prefix.length), 10); if (!isNaN(n) && n > max) max = n; }
@@ -388,9 +389,42 @@ async function viewCarrier(id, isNew = false) {
       <div class="small mute" style="margin:8px 0">Where this carrier will run. Solid = confirmed, dashed outline = guessed from base location or past postings. Tap to add or remove. The base state is always counted.</div>
       <div class="small"><b>Canada</b></div><div class="chips" id="saCA" style="margin:4px 0 8px">${chips("Canada")}</div>
       <div class="small"><b>United States</b></div><div class="chips" id="saUS" style="margin-top:4px">${chips("United States")}</div></div>`}
+    ${isNew ? `<div class="card"><h2 style="margin:0 0 6px">Look up in SAFER</h2><div class="small mute" style="margin-bottom:8px">Enter an MC or USDOT number to fill in the profile from the FMCSA registry. Review it, then create the carrier.</div>
+      <div class="row"><select id="lkKind" aria-label="Number type" style="max-width:110px"><option value="MC">MC</option><option value="DOT">USDOT</option></select><input id="lkNum" inputmode="numeric" placeholder="e.g. 493203" aria-label="MC or USDOT number" style="max-width:200px"><button class="primary" id="lkGo" type="button">Look up</button></div>
+      <div id="lkOut" class="small" role="status" style="margin-top:8px"></div></div>` : ""}
     <details class="card" ${open}><summary>Profile</summary><div class="grid" id="carrierForm">${CARRIER_FIELDS.map((f) => fieldHTML(f, c[f.k], "c")).join("")}</div>
       <div class="row" style="margin-top:10px"><button class="primary" id="saveCarrier">${isNew ? "Create carrier" : "Save profile"}</button></div></details>
     ${isNew ? "" : `<details class="card"><summary>History</summary><div id="hist" class="hist">Loading...</div></details>`}`);
+  let LOOKUP = null;
+  if (isNew) {
+    const setF = (k, v) => { const el = $(`#carrierForm [data-k="${k}"]`); if (el && v !== undefined && v !== null && v !== "") el.value = v; };
+    const doLookup = async () => {
+      const out = $("#lkOut"), num = $("#lkNum").value.trim();
+      if (!num) { out.textContent = "Enter a number first."; return; }
+      const btn = $("#lkGo"); btn.disabled = true; out.innerHTML = `<span class="spinner"></span>Looking up SAFER...`;
+      const { data: d, error } = await sb.functions.invoke("safer-lookup", { body: { kind: $("#lkKind").value, number: num } });
+      btn.disabled = false;
+      if (error || !d || d.error) { out.textContent = "Lookup failed: " + ((d && d.error) || (error && error.message) || "unknown error") + ". You can still fill the form by hand."; return; }
+      if (!d.found) { out.textContent = "Nothing found in SAFER for that number."; return; }
+      LOOKUP = d;
+      const mc = (d.mc_numbers || [])[0] || "";
+      const auth = [mc, d.usdot ? "USDOT " + d.usdot : ""].filter(Boolean).join(" / ");
+      const dup = S.carriers.find((x) => { const a = (x.authority_ref || "").replace(/\D/g, " "); return (mc && new RegExp("(^| )" + mc.replace(/\D/g, "") + "( |$)").test(a)) || (d.usdot && new RegExp("(^| )" + d.usdot + "( |$)").test(a)); });
+      const type = d.carrier_and_broker ? "Carrier/broker (dual authority)" : d.is_broker ? "Broker / arranger only" : "Asset carrier";
+      const region = S.regions.find((r) => r.code === d.base_region);
+      setF("legal_name", d.dba_name && d.dba_name !== d.legal_name ? `${titleCase(d.legal_name)} (dba ${titleCase(d.dba_name)})` : titleCase(d.legal_name));
+      setF("operating_type", type); setF("authority_ref", auth); setF("base_city", titleCase(d.base_city));
+      if (region) { setF("base_region", region.code); if (region.country === "Canada") setF("cross_border", "Yes"); }
+      setF("last_verified_date", today());
+      setF("source_notes", `SAFER lookup ${today()}: ${d.source_url}`);
+      setF("notes", `SAFER ${today()}: ${d.authority_status || "status unknown"}, ${d.entity_type || "entity unknown"}, ${d.power_units || "?"} power units, ${d.drivers || "?"} drivers.${d.phone ? " Phone " + d.phone + "." : ""}${d.is_broker ? " Has broker authority; review before sending." : ""}${d.authority_status === "NOT AUTHORIZED" ? " Operating authority NOT AUTHORIZED; confirm before sending." : ""}`);
+      const warn = [dup ? `<b>Already in the database:</b> <a href="#/carrier/${esc(dup.carrier_id)}">${esc(dup.legal_name)} (${esc(dup.carrier_id)})</a>.` : "", d.is_broker ? "Broker authority on file." : "", d.authority_status === "NOT AUTHORIZED" ? "Authority NOT AUTHORIZED." : "", !region && d.base_region ? `Base region ${esc(d.base_region)} is not in the region list; set it by hand.` : ""].filter(Boolean).join(" ");
+      out.innerHTML = `Found <b>${esc(d.legal_name)}</b>, ${esc(d.physical_address || "")}. ${esc(d.authority_status || "")}. Profile filled in below${d.phone ? "; the phone will be saved as a contact" : ""}. ${warn}`;
+      $("#carrierForm").closest("details").open = true;
+    };
+    $("#lkGo").onclick = doLookup;
+    $("#lkNum").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); doLookup(); } };
+  }
   $("#saveCarrier").onclick = async () => {
     const o = collect($("#carrierForm"), CARRIER_FIELDS);
     if (!o.legal_name) return toast("Legal name is required", true);
@@ -399,6 +433,12 @@ async function viewCarrier(id, isNew = false) {
     const btn = $("#saveCarrier"); btn.disabled = true;
     const { error } = await sb.from("carrier").upsert(o);
     if (error) { btn.disabled = false; return toast(error.message, true); }
+    if (isNew && LOOKUP && LOOKUP.phone) {
+      const cid = nextId("K", 5, S.contacts.map((x) => x.contact_id));
+      const { error: ce } = await sb.from("contact").insert({ contact_id: cid, carrier_id: o.carrier_id, contact_name: null, role: "Dispatch mailbox / office", phone: LOOKUP.phone, phone_type: "Office / main", email_status: "Unverified", is_primary: true, preferred_channel: "Phone", consent_basis: "Implied (published business address)", opt_out: false, notes: "Phone from SAFER registry " + today() });
+      if (ce) toast("Carrier saved, but the phone contact failed: " + ce.message, true);
+      await loadAll(["contacts"]);
+    }
     await loadAll(["carriers"]); toast("Saved");
     if (isNew) location.hash = "#/carrier/" + o.carrier_id; else refresh(id);
   };
