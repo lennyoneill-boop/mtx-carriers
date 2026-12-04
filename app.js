@@ -5,7 +5,9 @@ const sb = createClient(CONFIG.url, CONFIG.key);
 const $app = document.getElementById("app");
 const S = { carriers: [], contacts: [], trailers: [], service: [], evidence: [], regions: [], tiers: [], loaded: false };
 const IDX = { contacts: {}, trailers: {}, service: {}, evidence: {} };
-const UI = { q: "", f: {}, sel: new Set(), sort: "name" };
+const UI = { q: "", f: {}, sel: new Set(), sort: "name", limit: 300, fopen: false, bopen: false };
+try { const sv = JSON.parse(localStorage.getItem("mtx_filters") || "null"); if (sv) { UI.f = sv.f || {}; UI.sort = sv.sort || "name"; } } catch (e) { /* storage unavailable */ }
+const saveFilters = () => { try { localStorage.setItem("mtx_filters", JSON.stringify({ f: UI.f, sort: UI.sort })); } catch (e) { /* ignore */ } };
 
 // ---------- helpers ----------
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -18,6 +20,21 @@ function toast(msg, err = false) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = ""), err ? 6000 : 2500);
 }
 const today = () => new Date().toISOString().slice(0, 10);
+function confirmDlg(msg, okLabel = "Delete") {
+  return new Promise((resolve) => {
+    const d = document.createElement("dialog");
+    d.setAttribute("aria-label", "Confirm");
+    d.innerHTML = `<p>${esc(msg)}</p><div class="row"><button type="button" data-no>Cancel</button><button type="button" class="danger solid" data-yes>${esc(okLabel)}</button></div>`;
+    document.body.appendChild(d);
+    const done = (v) => { d.close(); d.remove(); resolve(v); };
+    $("[data-no]", d).onclick = () => done(false);
+    $("[data-yes]", d).onclick = () => done(true);
+    d.addEventListener("cancel", (e) => { e.preventDefault(); done(false); });
+    d.showModal(); $("[data-no]", d).focus();
+  });
+}
+const copyText = async (t) => { try { await navigator.clipboard.writeText(t); toast("Copied " + t); } catch (e) { toast("Could not copy", true); } };
+const fmtD = (d) => (d ? String(d).slice(0, 10) : "");
 function nextId(prefix, width, ids) {
   let max = 0;
   for (const id of ids) { const n = parseInt(String(id).slice(prefix.length), 10); if (!isNaN(n) && n > max) max = n; }
@@ -102,7 +119,7 @@ const CARRIER_FIELDS = [
 const CONTACT_FIELDS = [
   { k: "contact_name", l: "Name" },
   { k: "role", l: "Role", list: ["Dispatcher", "Dispatch mailbox / office", "Owner / manager", "Unknown"] },
-  { k: "phone", l: "Phone" },
+  { k: "phone", l: "Phone", type: "tel" },
   { k: "phone_type", l: "Phone type", list: ["Office / main", "Mobile", "Unknown"] },
   { k: "email", l: "Email", type: "email" },
   { k: "email_status", l: "Email status", opts: ["Unverified", "Valid (replied)", "Bounced"] },
@@ -138,20 +155,22 @@ const EVIDENCE_FIELDS = [
   { k: "detail", l: "Detail", area: 1, wide: 1 },
 ];
 
-function regionOptions(sel, blank = true) {
+function regionOptions(sel, blank = true, blankLabel = "") {
   const g = (c) => `<optgroup label="${c}">` + S.regions.filter((r) => r.country === c).map((r) => `<option value="${r.code}" ${r.code === sel ? "selected" : ""}>${r.code} - ${esc(r.name)}</option>`).join("") + "</optgroup>";
-  return (blank ? `<option value=""></option>` : "") + g("Canada") + g("United States");
+  return (blank ? `<option value="">${esc(blankLabel)}</option>` : "") + g("Canada") + g("United States");
 }
 function fieldHTML(f, v, id) {
   const val = v ?? "";
-  if (f.check) return `<div><label><input type="checkbox" data-k="${f.k}" ${v ? "checked" : ""}> ${esc(f.l)}</label></div>`;
+  if (f.check) return `<div><label class="check"><input type="checkbox" data-k="${f.k}" ${v ? "checked" : ""}> ${esc(f.l)}</label></div>`;
   let inner;
   if (f.region) inner = `<select data-k="${f.k}">${regionOptions(val)}</select>`;
   else if (f.opts) inner = `<select data-k="${f.k}">${f.opts.map((o) => `<option ${String(o) === String(val) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
   else if (f.area) inner = `<textarea data-k="${f.k}">${esc(val)}</textarea>`;
   else if (f.list) { const dl = "dl_" + f.k + "_" + id; inner = `<input type="text" data-k="${f.k}" list="${dl}" value="${esc(val)}"><datalist id="${dl}">${f.list.map((o) => `<option value="${esc(o)}">`).join("")}</datalist>`; }
   else inner = `<input type="${f.type || "text"}" ${f.type === "number" ? 'step="any"' : ""} data-k="${f.k}" value="${esc(val)}">`;
-  return `<div class="${f.wide ? "wide" : ""}"><label>${esc(f.l)}</label>${inner}</div>`;
+  const lid = "f_" + f.k + "_" + id;
+  inner = inner.replace(/^<(select|textarea|input)/, `<$1 id="${lid}"`);
+  return `<div class="${f.wide ? "wide" : ""}"><label for="${lid}">${esc(f.l)}</label>${inner}</div>`;
 }
 function collect(root, fields) {
   const o = {};
@@ -210,56 +229,70 @@ function filtered() {
 
 // ---------- shell ----------
 function shell(active, body) {
-  $app.innerHTML = `<header class="top"><span class="logo">MTX Carriers</span>
-    <nav><a href="#/" class="${active === "home" ? "on" : ""}">Search</a><a href="#/new" class="${active === "new" ? "on" : ""}">Add</a><a href="#/data" class="${active === "data" ? "on" : ""}">Import / export</a></nav>
-    <button class="small" id="signout">Sign out</button></header><main>${body}</main>`;
+  const cur = (k) => (active === k ? ' aria-current="page"' : "");
+  $app.innerHTML = `<a class="skip" href="#main" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to content</a><header class="top"><span class="logo">MTX Carriers</span>
+    <nav aria-label="Main"><a href="#/" class="${active === "home" ? "on" : ""}"${cur("home")}>Search</a><a href="#/new" class="${active === "new" ? "on" : ""}"${cur("new")}>Add</a><a href="#/data" class="${active === "data" ? "on" : ""}"${cur("data")}>Import</a></nav>
+    <button class="small" id="signout">Sign out</button></header><main id="main" tabindex="-1">${body}</main>`;
   $("#signout").onclick = async () => { await sb.auth.signOut(); };
 }
 
 // ---------- home ----------
+function activeFilterCount() { return ["from", "to", "base", "tier", "ramps", "status", "load", "cross", "contact", "stale"].filter((k) => UI.f[k]).length; }
 function viewHome() {
   const f = UI.f;
-  const sel = (id, label, opts) => `<div><label>${label}</label><select id="${id}">${opts}</select></div>`;
+  const sel = (id, label, opts, sec) => `<div class="${sec ? "sec" : ""}"><label for="${id}">${label}</label><select id="${id}">${opts}</select></div>`;
   const o = (arr, cur) => arr.map(([v, t]) => `<option value="${v}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("");
   shell("home", `
-    <input class="search" type="search" id="q" placeholder="Search name, city, MC/DOT, contact, phone, email..." value="${esc(UI.q)}" autocomplete="off">
-    <div class="card filters"><div class="grid">
-      ${sel("f_from", "Lane: picks up in", `<option value=""></option>` + regionOptions(f.from, false))}
-      ${sel("f_to", "Lane: delivers to", `<option value=""></option>` + regionOptions(f.to, false))}
-      ${sel("f_base", "Base state / province", regionOptions(f.base))}
+    <input class="search" type="search" id="q" aria-label="Search carriers" placeholder="Search name, city, MC/DOT, phone, email" value="${esc(UI.q)}" autocomplete="off">
+    <div class="card filters ${UI.fopen ? "open" : ""}" id="filters">
+      <div class="fhead"><button id="ftoggle" aria-expanded="${UI.fopen}"><span class="d-only">More filters</span><span class="m-only">Filters</span> <span class="fcount" id="fcount"></span></button><span class="spacer"></span><button class="small" id="clear">Clear filters</button></div>
+      <div class="grid fgrid">
+      ${sel("f_from", "Lane: picks up in", regionOptions(f.from, true, "Any"))}
+      ${sel("f_to", "Lane: delivers to", regionOptions(f.to, true, "Any"))}
       ${sel("f_tier", "Evidence", o([["", "Any"], ["q", "Qualified (tier 1-4)"], ["1", "Tier 1"], ["2", "Tier 2"], ["3", "Tier 3"], ["4", "Tier 4"], ["5", "Tier 5"], ["none", "No evidence"]], f.tier))}
       ${sel("f_ramps", "Trailer ramps", o([["", "Any"], ["Yes", "Yes"], ["Unknown", "Unknown"], ["No", "No"]], f.ramps))}
-      ${sel("f_status", "Status", o([["", "Any"], ["Prospect", "Prospect"], ["Active", "Active"], ["Dormant", "Dormant"], ["Do not contact", "Do not contact"], ["Bad data / defunct", "Bad data / defunct"]], f.status))}
-      ${sel("f_load", "Load type", o([["", "Any"], ["partial_ltl", "Partial / LTL"], ["full_truckload", "Full truckload"], ["multi_pickup", "Multi-pickup"]], f.load))}
-      ${sel("f_cross", "Crosses the border", o([["", "Any"], ["Yes", "Yes"], ["No", "No"], ["Unknown", "Unknown"]], f.cross))}
-      ${sel("f_contact", "Has contact info", o([["", "Any"], ["email", "Email"], ["phone", "Phone"]], f.contact))}
-      ${sel("f_stale", "Not verified in", o([["", "Any"], ["90", "90 days"], ["180", "180 days"], ["365", "1 year"]], f.stale))}
-      ${sel("f_sort", "Sort", o([["name", "Name"], ["tier", "Best evidence"], ["verified", "Recently verified"]], UI.sort))}
-      <div style="align-self:end"><button id="clear">Clear filters</button></div>
-    </div></div>
-    <div class="count" id="count"></div><div id="results"></div>
+      ${sel("f_base", "Base state / province", regionOptions(f.base, true, "Any"), 1)}
+      ${sel("f_status", "Status", o([["", "Any"], ["Prospect", "Prospect"], ["Active", "Active"], ["Dormant", "Dormant"], ["Do not contact", "Do not contact"], ["Bad data / defunct", "Bad data / defunct"]], f.status), 1)}
+      ${sel("f_load", "Load type", o([["", "Any"], ["partial_ltl", "Partial / LTL"], ["full_truckload", "Full truckload"], ["multi_pickup", "Multi-pickup"]], f.load), 1)}
+      ${sel("f_cross", "Crosses the border", o([["", "Any"], ["Yes", "Yes"], ["No", "No"], ["Unknown", "Unknown"]], f.cross), 1)}
+      ${sel("f_contact", "Has contact info", o([["", "Any"], ["email", "Email"], ["phone", "Phone"]], f.contact), 1)}
+      ${sel("f_stale", "Not verified in", o([["", "Any"], ["90", "90 days"], ["180", "180 days"], ["365", "1 year"]], f.stale), 1)}
+      ${sel("f_sort", "Sort by", o([["name", "Name"], ["tier", "Best evidence"], ["verified", "Recently verified"]], UI.sort))}
+      </div></div>
+    <div class="count" id="count" aria-live="polite"></div><div id="results"></div>
     <div class="bar" id="bulk" style="display:none"></div>`);
-  const upd = () => { UI.q = $("#q").value; for (const k of ["from", "to", "base", "tier", "ramps", "status", "load", "cross", "contact", "stale"]) UI.f[k] = $("#f_" + k).value; UI.sort = $("#f_sort").value; renderResults(); };
+  const upd = () => { UI.q = $("#q").value; for (const k of ["from", "to", "base", "tier", "ramps", "status", "load", "cross", "contact", "stale"]) UI.f[k] = $("#f_" + k).value; UI.sort = $("#f_sort").value; UI.limit = 300; saveFilters(); renderResults(); };
   let t; $("#q").oninput = () => { clearTimeout(t); t = setTimeout(upd, 150); };
   $$(".filters select").forEach((s) => (s.onchange = upd));
-  $("#clear").onclick = () => { UI.q = ""; UI.f = {}; UI.sel.clear(); viewHome(); };
+  $("#ftoggle").onclick = () => { UI.fopen = !UI.fopen; $("#filters").classList.toggle("open", UI.fopen); $("#ftoggle").setAttribute("aria-expanded", UI.fopen); };
+  $("#clear").onclick = () => { UI.q = ""; UI.f = {}; UI.sel.clear(); UI.limit = 300; saveFilters(); viewHome(); };
   renderResults();
 }
 function renderResults() {
   const rows = filtered();
+  const n = activeFilterCount(); const fc = $("#fcount"); if (fc) { fc.textContent = n || ""; fc.style.display = n ? "" : "none"; }
   $("#count").textContent = `${rows.length} of ${S.carriers.length} carriers` + (UI.f.from || UI.f.to ? " (carriers with no service area set are listed last and marked)" : "");
-  const shown = rows.slice(0, 300);
-  $("#results").innerHTML = `<table><thead><tr><th style="width:28px"><input type="checkbox" id="selall"></th><th>Carrier</th><th>Base</th><th>Evidence</th><th class="hide-m">Contact</th><th class="hide-m">Covers</th></tr></thead><tbody>` +
+  if (!rows.length) {
+    $("#results").innerHTML = `<div class="empty"><b>${S.carriers.length ? "No carriers match" : "No carriers yet"}</b>${S.carriers.length ? "Try fewer filters or a different search." : "Add your first carrier to get started."}<div class="row">${S.carriers.length ? `<button id="emptyclear">Clear search and filters</button>` : `<a class="btn primary" href="#/new">Add carrier</a>`}</div></div>`;
+    const b = $("#emptyclear"); if (b) b.onclick = () => $("#clear").click();
+    renderBulk(); return;
+  }
+  const shown = rows.slice(0, UI.limit);
+  const anyCov = shown.some(({ c, notSet }) => notSet || (IDX.service[c.carrier_id] || []).length);
+  $("#results").innerHTML = `<table><thead><tr><th class="selc"><label class="sr"><input type="checkbox" id="selall" aria-label="Select all shown"></label></th><th>Carrier</th><th>Base</th><th>Evidence</th><th>Contact</th>${anyCov ? "<th class=\"cov\">Covers</th>" : ""}</tr></thead><tbody>` +
     shown.map(({ c, notSet }) => {
       const k = primaryContact(c.carrier_id); const sa = (IDX.service[c.carrier_id] || []).map((r) => r.region_code);
-      return `<tr class="clickable" data-id="${c.carrier_id}"><td><input type="checkbox" class="sel" data-id="${c.carrier_id}" ${UI.sel.has(c.carrier_id) ? "checked" : ""}></td>
-      <td><b>${esc(c.legal_name)}</b><div class="mute small">${esc(c.authority_ref || "")} ${c.status !== "Prospect" ? `<span class="badge">${esc(c.status)}</span>` : ""}</div></td>
-      <td>${esc([c.base_city, c.base_region].filter(Boolean).join(", "))}</td>
-      <td>${tierBadge(c.best_tier)}</td>
-      <td class="hide-m small">${k ? `${k.phone ? `<a href="tel:${esc(k.phone)}">${esc(k.phone)}</a><br>` : ""}${k.email ? `<a href="mailto:${esc(k.email)}">${esc(k.email)}</a>` : ""}` : '<span class="mute">none</span>'}</td>
-      <td class="hide-m small">${notSet ? '<span class="badge t4">service area not set</span>' : esc(sa.slice(0, 8).join(" ")) + (sa.length > 8 ? " +" + (sa.length - 8) : "")}</td></tr>`;
-    }).join("") + `</tbody></table>` + (rows.length > shown.length ? `<div class="count">Showing the first 300. Narrow the search to see the rest.</div>` : "");
-  $$("#results tr.clickable").forEach((tr) => (tr.onclick = (e) => { if (e.target.closest("input,a")) return; location.hash = "#/carrier/" + tr.dataset.id; }));
+      const em = hasEmail(c.carrier_id);
+      const ver = c.last_verified_date ? `verified ${fmtD(c.last_verified_date)}` : "not verified";
+      return `<tr class="clickable" data-id="${c.carrier_id}"><td class="selc"><label><input type="checkbox" class="sel" data-id="${c.carrier_id}" aria-label="Select ${esc(c.legal_name)}" ${UI.sel.has(c.carrier_id) ? "checked" : ""}></label></td>
+      <td class="nm"><a href="#/carrier/${esc(c.carrier_id)}" style="color:inherit"><b>${esc(c.legal_name)}</b></a><div class="mute small">${esc(c.authority_ref || "")} ${c.status !== "Prospect" ? `<span class="badge">${esc(c.status)}</span>` : ""}</div><div class="mute small">${esc(ver)}</div></td>
+      <td class="base">${esc([c.base_city, c.base_region].filter(Boolean).join(", "))}</td>
+      <td class="tier">${tierBadge(c.best_tier)}</td>
+      <td class="ct small">${k ? `${k.phone ? `<a href="tel:${esc(k.phone)}">${esc(k.phone)}</a>` : ""}${k.email ? `<a href="mailto:${esc(k.email)}">${esc(k.email)}</a>` : ""}${!em ? '<span class="mute">no email</span>' : ""}${!k.phone && !k.email ? '<span class="mute">no phone or email</span>' : ""}` : '<span class="mute">no contact</span>'}</td>
+      ${anyCov ? `<td class="cov small">${notSet ? '<span class="badge t4">service area not set</span>' : esc(sa.slice(0, 8).join(" ")) + (sa.length > 8 ? " +" + (sa.length - 8) : "")}</td>` : ""}</tr>`;
+    }).join("") + `</tbody></table>` + (rows.length > shown.length ? `<div class="count">Showing ${shown.length} of ${rows.length}. <button class="small" id="more">Show 300 more</button></div>` : "");
+  const more = $("#more"); if (more) more.onclick = () => { UI.limit += 300; renderResults(); };
+  $$("#results tr.clickable").forEach((tr) => (tr.onclick = (e) => { if (e.target.closest("input,a,label")) return; location.hash = "#/carrier/" + tr.dataset.id; }));
   $$("#results .sel").forEach((cb) => (cb.onchange = () => { cb.checked ? UI.sel.add(cb.dataset.id) : UI.sel.delete(cb.dataset.id); renderBulk(); }));
   $("#selall").onchange = (e) => { shown.forEach(({ c }) => (e.target.checked ? UI.sel.add(c.carrier_id) : UI.sel.delete(c.carrier_id))); $$("#results .sel").forEach((cb) => (cb.checked = e.target.checked)); renderBulk(); };
   renderBulk();
@@ -267,20 +300,22 @@ function renderResults() {
 function renderBulk() {
   const b = $("#bulk"); const n = UI.sel.size;
   if (!n) { b.style.display = "none"; return; }
-  b.style.display = "flex";
-  b.innerHTML = `<b>${n} selected</b>
-    <select id="b_field"><option value="status">Set status</option><option value="cross_border">Set crosses border</option><option value="region">Add to service area</option></select>
-    <select id="b_val"></select><button class="primary small" id="b_apply">Apply</button>
-    <button class="small" id="b_export">Export selected</button><button class="small danger" id="b_del">Delete</button><button class="small" id="b_clear">Clear</button>`;
+  b.style.display = ""; b.classList.toggle("open", UI.bopen);
+  b.innerHTML = `<div class="bhead"><b>${n} selected</b><span class="spacer"></span><button class="small m-only" id="b_more" aria-expanded="${UI.bopen}">Actions &#9662;</button><button class="small" id="b_clear">Clear</button></div>
+    <div class="bpanel"><select id="b_field" aria-label="Field to change"><option value="status">Set status</option><option value="cross_border">Set crosses border</option><option value="region">Add to service area</option></select>
+    <select id="b_val" aria-label="New value"></select><button class="primary small" id="b_apply">Apply</button>
+    <button class="small" id="b_export">Export selected</button><span class="spacer"></span><button class="small danger" id="b_del">Delete selected</button></div>`;
   const vals = () => {
     const f = $("#b_field").value;
     $("#b_val").innerHTML = f === "status" ? ["Prospect", "Active", "Dormant", "Do not contact", "Bad data / defunct"].map((x) => `<option>${x}</option>`).join("")
       : f === "cross_border" ? YNU.map((x) => `<option>${x}</option>`).join("") : regionOptions("", false);
   };
   vals(); $("#b_field").onchange = vals;
-  $("#b_clear").onclick = () => { UI.sel.clear(); renderResults(); };
+  $("#b_more").onclick = () => { UI.bopen = !UI.bopen; b.classList.toggle("open", UI.bopen); $("#b_more").setAttribute("aria-expanded", UI.bopen); };
+  $("#b_clear").onclick = () => { UI.sel.clear(); UI.bopen = false; renderResults(); };
   $("#b_apply").onclick = async () => {
     const ids = [...UI.sel]; const f = $("#b_field").value, v = $("#b_val").value;
+    $("#b_apply").disabled = true;
     try {
       if (f === "region") {
         const { error } = await sb.from("service_area").upsert(ids.map((id) => ({ carrier_id: id, region_code: v, guessed: false })), { onConflict: "carrier_id,region_code" });
@@ -290,12 +325,12 @@ function renderBulk() {
         if (error) throw error; await loadAll(["carriers"]);
       }
       toast(`Updated ${ids.length} carriers`); renderResults();
-    } catch (e) { toast(e.message, true); }
+    } catch (e) { toast(e.message, true); const a = $("#b_apply"); if (a) a.disabled = false; }
   };
   $("#b_export").onclick = () => exportCarriers([...UI.sel]);
   $("#b_del").onclick = async () => {
     const ids = [...UI.sel];
-    if (!confirm(`Delete ${ids.length} carriers and all their contacts, trailers and evidence? This cannot be undone.`)) return;
+    if (!(await confirmDlg(`Delete ${ids.length} carriers and all their contacts, trailers and evidence? This cannot be undone.`, `Delete ${ids.length}`))) return;
     const { error } = await sb.from("carrier").delete().in("carrier_id", ids);
     if (error) return toast(error.message, true);
     UI.sel.clear(); await loadAll(); toast("Deleted"); renderResults();
@@ -303,69 +338,99 @@ function renderBulk() {
 }
 
 // ---------- carrier profile ----------
+const desktop = () => matchMedia("(min-width:761px)").matches;
+function refresh(id) { const y = window.scrollY; viewCarrier(id); window.scrollTo(0, y); }
 async function viewCarrier(id, isNew = false) {
   const c = isNew ? { carrier_id: "", legal_name: "", status: "Prospect", operating_type: "Unverified", cross_border: "Unknown", partial_ltl: "Unknown", full_truckload: "Unknown", multi_pickup: "Unknown", first_seen_date: today() } : S.carriers.find((x) => x.carrier_id === id);
-  if (!c) { shell("home", `<p>Carrier not found. <a href="#/">Back to search</a></p>`); return; }
+  if (!c) { shell("home", `<div class="empty"><b>Carrier not found</b>It may have been deleted.<div class="row"><a class="btn primary" href="#/">Back to search</a></div></div>`); return; }
   const contacts = IDX.contacts[id] || [], trailers = IDX.trailers[id] || [], evidence = IDX.evidence[id] || [];
   const area = new Map((IDX.service[id] || []).map((r) => [r.region_code, r]));
-  const chips = (country) => S.regions.filter((r) => r.country === country).map((r) => { const a = area.get(r.code); return `<span class="chip ${a ? "on" : ""} ${a && a.guessed ? "guess" : ""}" data-r="${r.code}" title="${esc(r.name)}">${r.code}</span>`; }).join("");
-  const sub = (title, fields, rows, table, pk) => `<div class="card"><div class="row"><h2>${title}</h2><span class="spacer"></span><button class="small" data-add="${table}">+ Add</button></div><div id="list_${table}">${rows.map((r) => subForm(table, pk, fields, r)).join("") || '<div class="mute small">None yet.</div>'}</div></div>`;
+  const chips = (country) => S.regions.filter((r) => r.country === country).map((r) => { const a = area.get(r.code); return `<button type="button" class="chip ${a ? "on" : ""} ${a && a.guessed ? "guess" : ""}" data-r="${r.code}" title="${esc(r.name)}" aria-pressed="${!!a}" aria-label="${esc(r.name)}${a ? (a.guessed ? ", guessed" : ", confirmed") : ""}">${r.code}</button>`; }).join("");
+  const sub = (title, fields, rows, table, pk) => `<div class="card"><div class="row"><h2 style="margin:0">${title}</h2><span class="spacer"></span><button class="small" data-add="${table}">+ Add</button></div><div id="list_${table}" style="margin-top:10px">${rows.map((r) => subForm(table, pk, fields, r)).join("") || '<div class="mute small" data-empty>None yet.</div>'}</div></div>`;
+  const pk0 = isNew ? null : primaryContact(id);
+  const callBtns = !isNew && pk0 ? `${pk0.phone ? `<a class="btn primary" href="tel:${esc(pk0.phone)}">Call ${esc(pk0.phone)}</a>` : ""}${pk0.email ? `<a class="btn" href="mailto:${esc(pk0.email)}">Email</a>` : ""}` : "";
+  const open = desktop() || isNew ? "open" : "";
   shell(isNew ? "new" : "home", `
-    <div class="row"><a href="#/">&larr; Search</a><span class="spacer"></span>${isNew ? "" : `<span class="badge">${esc(c.carrier_id)}</span> ${tierBadge(c.best_tier)} <span class="badge">${esc(c.send_wave || "")}</span>`}</div>
+    <div class="row" style="margin-bottom:6px"><a href="#/" class="btn small">&larr; Search</a><span class="spacer"></span>${isNew ? "" : `<span class="badge">${esc(c.carrier_id)}</span> ${tierBadge(c.best_tier)} ${c.send_wave ? `<span class="badge">${esc(c.send_wave)}</span>` : ""}`}</div>
     <h1>${isNew ? "Add carrier" : esc(c.legal_name)}</h1>
-    <div class="card"><h2>Profile</h2><div class="grid" id="carrierForm">${CARRIER_FIELDS.map((f) => fieldHTML(f, c[f.k], "c")).join("")}</div>
-      <div class="row" style="margin-top:10px"><button class="primary" id="saveCarrier">${isNew ? "Create carrier" : "Save profile"}</button>${isNew ? "" : `<span class="spacer"></span><button class="danger small" id="delCarrier">Delete carrier</button>`}</div></div>
+    ${isNew ? "" : `<div class="mute small" style="margin:-6px 0 10px">${esc([c.base_city, c.base_region].filter(Boolean).join(", "))}${c.authority_ref ? ` &middot; ${esc(c.authority_ref)} <button class="small" id="copyAuth" aria-label="Copy authority number">Copy</button>` : ""}</div>
+    <div class="actions">${callBtns}<span class="spacer"></span>
+      <details class="menu"><summary aria-label="More actions">&hellip;</summary><div class="pop"><button class="danger small" id="delCarrier">Delete carrier</button></div></details></div>`}
     ${isNew ? "" : `
-    <div class="card"><div class="row"><h2>Service area</h2><span class="spacer"></span><button class="small" id="confirmSA">Mark all confirmed</button></div>
-      <div class="small mute" style="margin-bottom:8px">Where this carrier will run. Solid = confirmed, dashed outline = guessed from base location or past postings. Tap to add or remove. The base state is always counted.</div>
-      <div class="small"><b>Canada</b></div><div class="chips" id="saCA" style="margin:4px 0 8px">${chips("Canada")}</div>
-      <div class="small"><b>United States</b></div><div class="chips" id="saUS" style="margin-top:4px">${chips("United States")}</div></div>
     ${sub("Contacts", CONTACT_FIELDS, contacts, "contact", "contact_id")}
-    ${sub("Trailers and ramps", TRAILER_FIELDS, trailers, "trailer", "trailer_id")}
     ${sub("Evidence", EVIDENCE_FIELDS, evidence, "evidence", "evidence_id")}
-    <div class="card"><h2>History</h2><div id="hist" class="hist">Loading...</div></div>`}`);
+    ${sub("Trailers and ramps", TRAILER_FIELDS, trailers, "trailer", "trailer_id")}
+    <div class="card"><div class="row"><h2 style="margin:0">Service area</h2><span class="spacer"></span><button class="small" id="confirmSA">Mark all confirmed</button></div>
+      <div class="small mute" style="margin:8px 0">Where this carrier will run. Solid = confirmed, dashed outline = guessed from base location or past postings. Tap to add or remove. The base state is always counted.</div>
+      <div class="small"><b>Canada</b></div><div class="chips" id="saCA" style="margin:4px 0 8px">${chips("Canada")}</div>
+      <div class="small"><b>United States</b></div><div class="chips" id="saUS" style="margin-top:4px">${chips("United States")}</div></div>`}
+    <details class="card" ${open}><summary>Profile</summary><div class="grid" id="carrierForm">${CARRIER_FIELDS.map((f) => fieldHTML(f, c[f.k], "c")).join("")}</div>
+      <div class="row" style="margin-top:10px"><button class="primary" id="saveCarrier">${isNew ? "Create carrier" : "Save profile"}</button></div></details>
+    ${isNew ? "" : `<details class="card"><summary>History</summary><div id="hist" class="hist">Loading...</div></details>`}`);
   $("#saveCarrier").onclick = async () => {
     const o = collect($("#carrierForm"), CARRIER_FIELDS);
     if (!o.legal_name) return toast("Legal name is required", true);
     if (isNew) o.carrier_id = nextId("C", 4, S.carriers.map((x) => x.carrier_id));
     else o.carrier_id = id;
+    const btn = $("#saveCarrier"); btn.disabled = true;
     const { error } = await sb.from("carrier").upsert(o);
-    if (error) return toast(error.message, true);
+    if (error) { btn.disabled = false; return toast(error.message, true); }
     await loadAll(["carriers"]); toast("Saved");
-    if (isNew) location.hash = "#/carrier/" + o.carrier_id; else viewCarrier(id);
+    if (isNew) location.hash = "#/carrier/" + o.carrier_id; else refresh(id);
   };
   if (isNew) return;
+  const ca = $("#copyAuth"); if (ca) ca.onclick = () => copyText(c.authority_ref);
   $("#delCarrier").onclick = async () => {
-    if (!confirm(`Delete ${c.legal_name} and all its contacts, trailers and evidence? This cannot be undone.`)) return;
+    if (!(await confirmDlg(`Delete ${c.legal_name} and all its contacts, trailers and evidence? This cannot be undone.`, "Delete carrier"))) return;
     const { error } = await sb.from("carrier").delete().eq("carrier_id", id);
     if (error) return toast(error.message, true);
     await loadAll(); toast("Deleted"); location.hash = "#/";
   };
   $$(".chip").forEach((ch) => (ch.onclick = async () => {
     const r = ch.dataset.r; const has = area.has(r);
+    ch.disabled = true;
     const { error } = has ? await sb.from("service_area").delete().eq("carrier_id", id).eq("region_code", r)
       : await sb.from("service_area").insert({ carrier_id: id, region_code: r, guessed: false });
-    if (error) return toast(error.message, true);
-    await loadAll(["service"]); viewCarrier(id);
+    if (error) { ch.disabled = false; return toast(error.message, true); }
+    await loadAll(["service"]); refresh(id);
   }));
   $("#confirmSA").onclick = async () => {
     const { error } = await sb.from("service_area").update({ guessed: false }).eq("carrier_id", id);
-    if (error) return toast(error.message, true); await loadAll(["service"]); viewCarrier(id);
+    if (error) return toast(error.message, true); await loadAll(["service"]); refresh(id);
   };
   wireSub(id, "contact", "contact_id", CONTACT_FIELDS, "K", 5, "contacts");
   wireSub(id, "trailer", "trailer_id", TRAILER_FIELDS, "T", 4, "trailers");
   wireSub(id, "evidence", "evidence_id", EVIDENCE_FIELDS, "E", 5, "evidence");
   loadHistory(id);
 }
-function subForm(table, pk, fields, r) {
-  const title = table === "contact" ? (r.contact_name || r.email || r.phone || "Contact") : table === "trailer" ? (r.trailer_type || "Trailer") : `Tier ${r.evidence_tier ?? ""} - ${r.claim || ""}`;
-  return `<div class="sub" data-pk="${esc(r[pk] || "")}"><div class="row"><b>${esc(title)}</b><span class="mute small">${esc(r[pk] || "new")}</span><span class="spacer"></span></div>
-    <div class="grid" style="margin-top:8px">${fields.map((f) => fieldHTML(f, r[f.k], r[pk] || "new" + Math.random().toString(36).slice(2, 6))).join("")}</div>
-    <div class="row" style="margin-top:8px"><button class="primary small" data-save>Save</button><button class="small danger" data-del>Delete</button></div></div>`;
+function summaryHTML(table, r) {
+  const link = (v) => (/^https?:\/\//i.test(v || "") ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v.replace(/^https?:\/\/(www\.)?/i, "").slice(0, 40))}</a>` : esc(v || ""));
+  if (table === "contact") {
+    const nm = r.contact_name || (r.role && r.role !== "Unknown" ? r.role : "") || "Contact";
+    return `<div class="main"><b>${esc(nm)}</b> ${r.is_primary ? '<span class="badge t3">Primary</span>' : ""} ${r.opt_out ? '<span class="badge t4">Opted out</span>' : ""}
+      <div class="l2">${r.role && r.contact_name ? `<span class="mute">${esc(r.role)}</span>` : ""}${r.phone ? `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : ""}${r.email ? `<a href="mailto:${esc(r.email)}">${esc(r.email)}</a> <span class="mute">${esc(r.email_status || "")}</span>` : ""}${!r.phone && !r.email ? '<span class="mute">no phone or email</span>' : ""}</div></div>`;
+  }
+  if (table === "trailer") {
+    return `<div class="main"><b>${esc(r.trailer_type || "Trailer")}</b>${r.length_ft ? ` <span class="mute">${esc(r.length_ft)} ft</span>` : ""}
+      <div class="l2"><span>Ramps: ${esc(r.ramp_status || "Unknown")}</span>${r.unit_count ? `<span>${esc(r.unit_count)} units</span>` : ""}${r.winch && r.winch !== "Unknown" ? `<span>Winch: ${esc(r.winch)}</span>` : ""}</div></div>`;
+  }
+  return `<div class="main">${tierBadge(r.evidence_tier)} <b>${esc(r.claim || "")}</b>
+    <div class="l2"><span class="mute">${esc(r.source_type || "")}${r.observed_date ? " &middot; " + esc(fmtD(r.observed_date)) : ""}</span>${r.source_ref ? `<span>${link(r.source_ref)}</span>` : ""}</div>${r.detail ? `<div class="small mute">${esc(String(r.detail).slice(0, 160))}</div>` : ""}</div>`;
+}
+function subForm(table, pk, fields, r, editing = false) {
+  const id = r[pk] || "new" + Math.random().toString(36).slice(2, 6);
+  return `<div class="sub" data-pk="${esc(r[pk] || "")}">
+    <div class="summ" ${editing ? "hidden" : ""}>${summaryHTML(table, r)}<button class="small" data-edit>Edit</button></div>
+    <div class="edit" ${editing ? "" : "hidden"}><div class="mute small">${esc(r[pk] || "New entry")}</div>
+    <div class="grid" style="margin-top:8px">${fields.map((f) => fieldHTML(f, r[f.k], id)).join("")}</div>
+    <div class="row" style="margin-top:10px"><button class="primary small" data-save>Save</button><button class="small" data-cancel>Cancel</button><span class="spacer"></span>${r[pk] ? `<button class="small danger" data-del>Delete</button>` : ""}</div></div></div>`;
 }
 function wireSub(carrierId, table, pk, fields, prefix, width, stateKey) {
   const list = $("#list_" + table);
   const bind = (root) => {
+    const toEdit = (on) => { $(".summ", root).hidden = on; $(".edit", root).hidden = !on; if (on) { const f = $("input,select,textarea", $(".edit", root)); if (f) f.focus(); } };
+    $("[data-edit]", root).onclick = () => toEdit(true);
+    $("[data-cancel]", root).onclick = () => { if (!root.dataset.pk) { root.remove(); if (!$(".sub", list)) list.innerHTML = '<div class="mute small" data-empty>None yet.</div>'; return; } refresh(carrierId); };
     $("[data-save]", root).onclick = async () => {
       const o = collect(root, fields); let rid = root.dataset.pk;
       if (!rid) rid = nextId(prefix, width, (S[stateKey] || []).map((x) => x[pk]));
@@ -373,20 +438,21 @@ function wireSub(carrierId, table, pk, fields, prefix, width, stateKey) {
       if (table === "contact" && o.email) o.email = o.email.toLowerCase();
       if (table === "evidence" && !o.source_type) return toast("Source type is required", true);
       if (table === "trailer" && !o.trailer_type) return toast("Trailer type is required", true);
+      const sv = $("[data-save]", root); sv.disabled = true;
       if (table === "contact" && o.is_primary) {
         const { error: e1 } = await sb.from("contact").update({ is_primary: false }).eq("carrier_id", carrierId).neq("contact_id", rid);
-        if (e1) return toast(e1.message, true);
+        if (e1) { sv.disabled = false; return toast(e1.message, true); }
       }
       const { error } = await sb.from(table).upsert(o);
-      if (error) return toast(error.message, true);
-      await loadAll([stateKey, "carriers"]); toast("Saved"); viewCarrier(carrierId);
+      if (error) { sv.disabled = false; return toast(error.message, true); }
+      await loadAll([stateKey, "carriers"]); toast("Saved"); refresh(carrierId);
     };
-    $("[data-del]", root).onclick = async () => {
-      if (!root.dataset.pk) { root.remove(); return; }
-      if (!confirm("Delete this entry?")) return;
+    const del = $("[data-del]", root);
+    if (del) del.onclick = async () => {
+      if (!(await confirmDlg("Delete this entry?"))) return;
       const { error } = await sb.from(table).delete().eq(pk, root.dataset.pk);
       if (error) return toast(error.message, true);
-      await loadAll([stateKey, "carriers"]); toast("Deleted"); viewCarrier(carrierId);
+      await loadAll([stateKey, "carriers"]); toast("Deleted"); refresh(carrierId);
     };
   };
   $$(".sub", list).forEach(bind);
@@ -394,9 +460,9 @@ function wireSub(carrierId, table, pk, fields, prefix, width, stateKey) {
     const defaults = table === "contact" ? { role: "Unknown", phone_type: "Unknown", email_status: "Unverified", preferred_channel: "Unknown", consent_basis: "Unknown - confirm", is_primary: !(IDX.contacts[carrierId] || []).length }
       : table === "trailer" ? { ramp_status: "Unknown", winch: "Unknown", ownership: "Unknown", assigned_truck_confirmed: "Unknown" }
       : { claim: "Step deck (ramps unknown)", evidence_tier: 4, observed_date: today(), observed_by: "" };
-    const tmp = document.createElement("div"); tmp.innerHTML = subForm(table, pk, fields, defaults);
-    const el = tmp.firstElementChild; if (list.querySelector(".mute.small:only-child")) list.innerHTML = "";
-    list.prepend(el); bind(el);
+    const tmp = document.createElement("div"); tmp.innerHTML = subForm(table, pk, fields, defaults, true);
+    const el = tmp.firstElementChild; const em = $("[data-empty]", list); if (em) em.remove();
+    list.prepend(el); bind(el); const f0 = $("input,select,textarea", el); if (f0) f0.focus();
   };
 }
 async function loadHistory(id) {
@@ -478,7 +544,11 @@ let LOADING = null;
 async function route() {
   const { data } = await sb.auth.getSession();
   if (!data.session) return viewLogin();
-  if (!S.loaded) { $app.innerHTML = `<main><p class="mute">Loading carriers...</p></main>`; try { await (LOADING ||= loadAll()); LOADING = null; } catch (e) { $app.innerHTML = `<main><p>Could not load data: ${esc(e.message)}</p></main>`; return; } }
+  if (!S.loaded) {
+    $app.innerHTML = `<main><p class="mute" role="status"><span class="spinner"></span>Loading carriers...</p></main>`;
+    try { await (LOADING ||= loadAll()); LOADING = null; }
+    catch (e) { LOADING = null; $app.innerHTML = `<main><div class="empty"><b>Could not load carriers</b>${esc(e.message)}<div class="row"><button class="primary" id="retry">Try again</button><button id="so">Sign out</button></div></div></main>`; $("#retry").onclick = route; $("#so").onclick = () => sb.auth.signOut(); return; }
+  }
   const h = location.hash || "#/";
   if (h.startsWith("#/carrier/")) return viewCarrier(decodeURIComponent(h.slice(10)));
   if (h === "#/new") return viewCarrier(null, true);
