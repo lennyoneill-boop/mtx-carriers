@@ -462,17 +462,18 @@ function viewData() {
 
 // ---------- auth + router ----------
 function viewLogin(msg = "") {
-  $app.innerHTML = `<div class="login card"><h1>MTX Carriers</h1><div class="small mute" style="margin-bottom:10px">Sign in to continue.</div>
-    <label>Email</label><input type="email" id="em" autocomplete="username"><div style="height:8px"></div>
-    <label>Password</label><input type="password" id="pw" autocomplete="current-password">
-    <div class="small" style="color:var(--bad);margin:8px 0" id="err">${esc(msg)}</div><button class="primary" id="go" style="width:100%">Sign in</button></div>`;
-  const go = async () => {
+  $app.innerHTML = `<form class="login card" id="loginForm" autocomplete="on"><h1>MTX Carriers</h1><div class="small mute" style="margin-bottom:10px">Sign in to continue.</div>
+    <label for="em">Email</label><input type="email" id="em" name="email" autocomplete="username" required autofocus><div style="height:8px"></div>
+    <label for="pw">Password</label><input type="password" id="pw" name="password" autocomplete="current-password" required>
+    <div class="small" style="color:var(--bad);margin:8px 0" id="err">${esc(msg)}</div><button class="primary" id="go" type="submit" style="width:100%">Sign in</button></form>`;
+  $("#loginForm").onsubmit = async (e) => {
+    e.preventDefault();
+    $("#err").textContent = ""; $("#go").disabled = true;
     const { error } = await sb.auth.signInWithPassword({ email: $("#em").value.trim(), password: $("#pw").value });
+    $("#go").disabled = false;
     if (error) $("#err").textContent = error.message;
   };
-  $("#go").onclick = go; $("#pw").onkeydown = (e) => e.key === "Enter" && go();
 }
-let LOADING = null;
 async function route() {
   const { data } = await sb.auth.getSession();
   if (!data.session) return viewLogin();
