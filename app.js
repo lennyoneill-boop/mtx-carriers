@@ -474,6 +474,7 @@ function viewLogin(msg = "") {
     if (error) $("#err").textContent = error.message;
   };
 }
+let LOADING = null;
 async function route() {
   const { data } = await sb.auth.getSession();
   if (!data.session) return viewLogin();
