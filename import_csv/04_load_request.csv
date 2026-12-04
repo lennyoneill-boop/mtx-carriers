@@ -1,0 +1,4 @@
+request_id,external_ref,customer,received_date,origin_city,origin_region,dest_city,dest_region,lane_group,equipment_description,ramps_required,status,booked_carrier_id,carrier_buy,customer_sell,currency,notes
+R0001,LL27-038,Lyon Lifts,,St-Liguori,QC,Saskatoon,SK,Ontario / Quebec → Western Canada,2016 JCB 510-56 telehandler,Yes,Booked,C0003,4900,,Unknown,Carrier pay per rate confirmation; currency and customer sell not recovered.
+R0002,NI27-127,Lyon Lifts,,Odessa,TX,Fort Saskatchewan,AB,Texas → Western Canada,CAT 299D3 skid steer / compact loader,Unknown,Booked,C0006,,,Unknown,Booked per Copilot summary; pickup reported Dec 2. Buy and sell not recovered; dispatcher contact to recover from booking.
+R0003,F27-015 / F27-028,Lyon Lifts,,Pittsburgh,PA,Wembley,AB,Pittsburgh → Wembley,Genie GTH-5519 telehandler,Unknown,Open,,,,Unknown,Two Lyon references may be the same machine; confirm and merge.

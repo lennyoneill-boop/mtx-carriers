@@ -1,0 +1,54 @@
+trailer_id,carrier_id,trailer_type,length_ft,ramp_status,ramp_type,ramp_length_ft,ramp_rating_lbs,winch,ownership,unit_count,assigned_truck_confirmed,last_verified_date,notes
+T0001,C0001,Low-profile step,,Yes,,16,,Unknown,Unknown,,Unknown,,16-ft ramps on named low-pro steps; other postings specify RGN.
+T0002,C0002,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,53-ft self-loading step decks for wheeled equipment; no ramp rating published.
+T0003,C0003,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Yes,,Booked move LL27-038; portable ramp also described by fleet.
+T0004,C0004,Low-profile step,,Yes,,,,Unknown,Unknown,,Unknown,,All low-profile steps carry loading ramps.
+T0005,C0005,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,48/53-ft ground-load steps. Prior Yes preserved; exact ramp mechanism/rating needs confirmation.
+T0006,C0006,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Prior carrier profile reports ramp steps; own site confirms tandem/tridem steps. Odessa booking alone proves no ramp configuration.
+T0007,C0007,Low-profile step,,Yes,,,,Unknown,Unknown,,Unknown,,53-ft low-profile steps with ramps.
+T0008,C0008,Low-profile step,,Yes,,,,Unknown,Unknown,,Unknown,,Low-profile steps with ramps; operates assets and arranges third-party trucks. Verify who supplies trailer.
+T0009,C0009,Low-profile step,,Yes,,,,Unknown,Unknown,,Unknown,,Own low-profile steps equipped with ramps for vehicles and machinery.
+T0010,C0010,Step deck - axle unknown,,Yes,,53,,Unknown,Unknown,,Unknown,,Own 53-ft ramp-equipped steps listed separately from Super B ramps.
+T0011,C0011,Low-profile step,,Yes,,,,Unknown,Unknown,,Unknown,,Low-profile step with ramps available.
+T0012,C0012,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,Step deck with ramps for self-loading freight.
+T0013,C0013,Low-profile step,,Yes,,,,Unknown,Unknown,,Unknown,,Dispatcher offered low-profile step with ramps on Hamilton/Nepean ON to Trois-Rivieres QC quote.
+T0014,C0014,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,53-ft step with ramp.
+T0015,C0015,Low-profile step,,Yes,,,,Unknown,Unknown,,Unknown,,Fleet lists low-pro trailers with ramps; confirm exact truck.
+T0016,C0016,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,Fleet step decks with loading ramps per earlier research.
+T0017,C0017,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,53-ft step with ramps offered Surrey BC to Okotoks AB; also operates Landoll and beavertail double drops.
+T0018,C0049,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,Company step decks; machine-rated ramps on request.
+T0019,C0050,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,Own fleet lists step deck with ramps and covers Canada.
+T0020,C0051,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,"Carrier site advertises step decks with ramp loading. Confirm assigned trailer via Transport Corp., separate from Logistics Corp."
+T0021,C0054,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,Own step decks with drive-on ramps. Published service is Canadian.
+T0022,C0055,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,Fleet publishes step deck with ramps; US pickup authority unverified.
+T0023,C0056,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,48-ft step deck with paver ramps for telehandlers. Tandem roll-off is separate equipment.
+T0024,C0231,Step deck - axle unknown,,Yes,,,,Unknown,Unknown,,Unknown,,"48-ft step; carrier lists ramp capacity of 48,000 lb and 37 ft deck space. Confirm per-axle loading with fleet desk."
+T0025,C0256,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0026,C0257,Step deck - axle unknown,53,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0027,C0258,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0028,C0259,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0029,C0260,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0030,C0261,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0031,C0262,Step deck - axle unknown,53,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0032,C0263,Step deck - axle unknown,53,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0033,C0264,Step deck - axle unknown,53,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0034,C0265,Step deck - axle unknown,53,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0035,C0266,Step deck - axle unknown,53,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0036,C0267,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0037,C0268,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0038,C0269,Step deck - axle unknown,53,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0039,C0270,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0040,C0271,Step deck - tridem,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0041,C0272,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0042,C0273,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0043,C0274,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0044,C0283,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0045,C0284,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0046,C0285,Step deck - axle unknown,48,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0047,C0286,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0048,C0287,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0049,C0288,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0050,C0289,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0051,C0290,Step deck - axle unknown,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0052,C0291,Low-profile step,,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
+T0053,C0292,Low-profile step,53,Unknown,,,,Unknown,Unknown,,Unknown,,Ramp status unverified
