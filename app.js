@@ -41,12 +41,18 @@ const ICO = {
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  truck: '<path d="M2 6h11v10H2zM13 9h4l4 3v4h-8"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+  plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  note: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+  down: '<path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/>',
   auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICO[n]}</svg>`;
 const THEMES = ["auto", "light", "dark"];
 const getTheme = () => { try { return localStorage.getItem("mtx_theme") || "auto"; } catch (e) { return "auto"; } };
 function setTheme(t) { try { localStorage.setItem("mtx_theme", t); } catch (e) { /* ignore */ } if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; }
+const fmtShort = (d) => { if (!d) return ""; const t = new Date(String(d).slice(0, 10) + "T12:00:00"); if (isNaN(t)) return String(d); const o = { month: "short", day: "numeric" }; if (t.getFullYear() !== new Date().getFullYear()) o.year = "numeric"; return t.toLocaleDateString("en-US", o); };
 const fmtD = (d) => (d ? String(d).slice(0, 10) : "");
 const titleCase = (t) => (t || "").toLowerCase().replace(/(^|[\s(&\-/'.])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(Ltd|Inc|Llc|Llp|Corp|Co)\b/g, (w) => ({ Ltd: "Ltd", Inc: "Inc", Llc: "LLC", Llp: "LLP", Corp: "Corp", Co: "Co" })[w]).replace(/'S\b/g, "'s");
 function nextId(prefix, width, ids) {
@@ -247,11 +253,13 @@ function filtered() {
 }
 
 // ---------- shell ----------
+document.addEventListener("click", (e) => { document.querySelectorAll("details.menu[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
+const NAV = [["requests", "#/requests", "Requests", "list"], ["home", "#/", "Carriers", "truck"], ["new", "#/new", "Add", "plus"], ["notes", "#/notes", "Call notes", "note"], ["data", "#/data", "Import", "down"]];
 function shell(active, body) {
   const cur = (k) => (active === k ? ' aria-current="page"' : "");
-  $app.innerHTML = `<a class="skip" href="#main" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to content</a><header class="top"><span class="logo">MTX Carriers</span>
-    <nav aria-label="Main"><a href="#/requests" class="${active === "requests" ? "on" : ""}"${cur("requests")}>Requests</a><a href="#/" class="${active === "home" ? "on" : ""}"${cur("home")}>Carriers</a><a href="#/new" class="${active === "new" ? "on" : ""}"${cur("new")}>Add</a><a href="#/notes" class="${active === "notes" ? "on" : ""}"${cur("notes")}>Call notes</a><a href="#/data" class="${active === "data" ? "on" : ""}"${cur("data")}>Import</a></nav>
-    <button class="small icon" id="theme"></button><button class="small" id="signout">Sign out</button></header><main id="main" tabindex="-1">${body}</main>`;
+  $app.innerHTML = `<a class="skip" href="#main" onclick="event.preventDefault();document.getElementById('main').focus()">Skip to content</a><header class="top"><span class="logo">MTX</span>
+    <nav aria-label="Main">${NAV.map(([k, h, l]) => `<a href="${h}" class="${active === k ? "on" : ""}"${cur(k)}>${l}</a>`).join("")}</nav>
+    <button class="small icon" id="theme"></button><button class="small" id="signout">Sign out</button></header><main id="main" tabindex="-1">${body}</main><nav class="tabbar" aria-label="Main (tabs)">${NAV.map(([k, h, l, i]) => `<a href="${h}" class="${active === k ? "on" : ""}"${cur(k)}>${ico(i)}<span>${l}</span></a>`).join("")}</nav>`;
   const paintTheme = () => { const t = getTheme(); const b = $("#theme"); b.innerHTML = ico(t === "auto" ? "auto" : t === "light" ? "sun" : "moon"); b.setAttribute("aria-label", `Theme: ${t}. Click to change.`); b.title = `Theme: ${t}`; };
   paintTheme(); $("#theme").onclick = () => { setTheme(THEMES[(THEMES.indexOf(getTheme()) + 1) % 3]); paintTheme(); toast("Theme: " + getTheme()); };
   $("#signout").onclick = async () => { await sb.auth.signOut(); };
@@ -510,7 +518,7 @@ async function viewCarrier(id, isNew = false) {
   const callBtns = !isNew && pk0 ? `${pk0.phone ? `<a class="btn primary" href="tel:${esc(pk0.phone)}">Call ${esc(pk0.phone)}</a>` : ""}${pk0.email ? `<a class="btn" href="mailto:${esc(pk0.email)}">Email</a>` : ""}` : "";
   const open = desktop() || isNew ? "open" : "";
   shell(isNew ? "new" : "home", `
-    <div class="row" style="margin-bottom:6px"><a href="#/" class="btn small">&larr; Search</a><span class="spacer"></span>${isNew ? "" : `<span class="badge">${esc(c.carrier_id)}</span> ${tierBadge(c.best_tier)} ${c.send_wave ? `<span class="badge">${esc(c.send_wave)}</span>` : ""}`}</div>
+    <div class="row" style="margin-bottom:6px"><a href="#/" class="btn small">&lsaquo; Carriers</a><span class="spacer"></span>${isNew ? "" : `<span class="badge">${esc(c.carrier_id)}</span> ${tierBadge(c.best_tier)} ${c.send_wave ? `<span class="badge">${esc(c.send_wave)}</span>` : ""}`}</div>
     <h1>${isNew ? "Add carrier" : esc(c.legal_name)}</h1>
     ${isNew ? "" : `<div class="mute small" style="margin:-6px 0 10px">${esc([c.base_city, c.base_region].filter(Boolean).join(", "))}${c.authority_ref ? ` &middot; <span class="mono">${esc(c.authority_ref)}</span> <button class="small" id="copyAuth" aria-label="Copy authority number">Copy</button>` : ""}</div>
     <div class="actions">${callBtns}<span class="spacer"></span>
@@ -524,7 +532,7 @@ async function viewCarrier(id, isNew = false) {
       <div class="small"><b>Canada</b></div><div class="chips" id="saCA" style="margin:4px 0 8px">${chips("Canada")}</div>
       <div class="small"><b>United States</b></div><div class="chips" id="saUS" style="margin-top:4px">${chips("United States")}</div></div>`}
     ${isNew ? `<div class="card"><h2 style="margin:0 0 6px">Look up in SAFER</h2><div class="small mute" style="margin-bottom:8px">Enter an MC or USDOT number to fill in the profile from the FMCSA registry. Review it, then create the carrier.</div>
-      <div class="row"><select id="lkKind" aria-label="Number type" style="max-width:110px"><option value="MC">MC</option><option value="DOT">USDOT</option></select><input id="lkNum" inputmode="numeric" placeholder="e.g. 493203" aria-label="MC or USDOT number" style="max-width:200px"><button class="primary" id="lkGo" type="button">Look up</button></div>
+      <div class="row"><select id="lkKind" aria-label="Number type" style="max-width:110px"><option value="MC">MC</option><option value="DOT">USDOT</option></select><input type="text" id="lkNum" inputmode="numeric" placeholder="e.g. 493203" aria-label="MC or USDOT number" style="max-width:200px"><button class="primary" id="lkGo" type="button">Look up</button></div>
       <div id="lkOut" class="small" role="status" style="margin-top:8px"></div></div>` : ""}
     <details class="card" ${open}><summary>Profile</summary><div class="grid" id="carrierForm">${CARRIER_FIELDS.map((f) => fieldHTML(f, c[f.k], "c")).join("")}</div>
       <div class="row" style="margin-top:10px"><button class="primary" id="saveCarrier">${isNew ? "Create carrier" : "Save profile"}</button></div></details>
@@ -763,6 +771,12 @@ function reqCarriers(rid) {
 const reqBest = (rid) => reqCarriers(rid).find((x) => x.rate != null) || null;
 const priBadge = (p) => `<span class="badge ${p === "Urgent" ? "t4" : p === "High" ? "t3" : ""}">${esc(p)}</span>`;
 
+const STEPS = ["Open", "Quoted", "Booked", "In transit", "Delivered"];
+function reqStepper(q) {
+  if (["Lost", "Cancelled"].includes(q.status)) return `<div class="closedbar"><b>${esc(REQ_LABEL[q.status])}</b><span class="spacer"></span><button type="button" class="closebtn" data-st="Open">Reopen</button></div>`;
+  const i = STEPS.indexOf(q.status);
+  return `<div class="stepper" role="group" aria-label="Stage">${STEPS.map((st, k) => `<button type="button" class="step ${k < i ? "past" : k === i ? "cur" : ""}" data-st="${st}" ${k === i ? 'aria-current="step"' : ""}>${esc(REQ_LABEL[st])}</button>`).join("")}</div><div class="row endrow"><button type="button" class="closebtn linkbtn" data-st="Lost">Mark lost</button><button type="button" class="closebtn linkbtn" data-st="Cancelled">Cancel request</button></div>`;
+}
 const NEXT_ST = { Open: "Quoted", Quoted: "Booked", Booked: "In transit", "In transit": "Delivered" };
 const DONE_OPTS = [["Quoted", "Quote sent to customer"], ["Booked", "Booked with a carrier"], ["In transit", "In transit (picked up)"], ["Delivered", "Delivered"], ["Lost", "Lost (went elsewhere)"], ["Cancelled", "Cancelled / no longer needed"]];
 const reqAge = (q) => (q.received_date ? Math.floor((Date.now() - new Date(q.received_date + "T12:00:00").getTime()) / 864e5) : null);
@@ -773,43 +787,49 @@ async function closeReqs(ids, status) {
   if (error) return toast(error.message, true);
   await loadAll(["requests"]);
   toast(ids.length === 1 ? `${ids[0]} marked ${status}` : `${ids.length} requests marked ${status}`);
-  if (location.hash.startsWith("#/request/")) location.hash = "#/requests"; else viewRequests();
+  const onReq = location.hash.startsWith("#/request/");
+  if (onReq && ids.length === 1 && !["Lost", "Cancelled"].includes(status)) viewRequest(ids[0]);
+  else if (onReq) location.hash = "#/requests";
+  else viewRequests();
 }
 function viewRequests() {
   const V = (UI.rv ||= { mode: "board", owner: "", done: false });
   const recentDelivered = (q) => q.status !== "Delivered" || !q.delivered_date || Date.now() - new Date(q.delivered_date + "T12:00:00").getTime() < 14 * 864e5;
   const live = S.requests.filter((q) => V.done || (!["Lost", "Cancelled"].includes(q.status) && recentDelivered(q))).filter((q) => !V.owner || q.owner === V.owner);
   const sorted = (arr) => [...arr].sort((a, b) => PRI_RANK[a.priority] - PRI_RANK[b.priority] || String(b.received_date || "").localeCompare(String(a.received_date || "")) || b.request_id.localeCompare(a.request_id));
-  const ageTxt = (q) => { const a = reqAge(q); if (a == null) return ""; const stale = a >= 7 && ["Open", "Quoted"].includes(q.status); return `<span class="${stale ? "stale" : ""}">received ${esc(fmtD(q.received_date))} &middot; ${a === 0 ? "today" : a + "d ago"}</span>`; };
-  const doneSel = (q) => ["Open", "Quoted", "Booked", "In transit"].includes(q.status) ? `<select class="donesel" data-id="${esc(q.request_id)}" aria-label="Mark ${esc(q.request_id)} done"><option value="">Move or finish...</option>${DONE_OPTS.filter(([v]) => v !== q.status).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select>` : "";
+  const ageTxt = (q) => { const a = reqAge(q); if (a == null) return ""; const stale = a >= 7 && ["Open", "Quoted"].includes(q.status); return `<span class="${stale ? "stale" : ""}">${esc(fmtShort(q.received_date))} &middot; ${a === 0 ? "today" : a + "d ago"}</span>`; };
+  const avatar = (o) => `<span class="avatar${o === "Unassigned" ? " none" : ""}" title="${esc(o)}">${o === "Unassigned" ? "" : esc(o[0])}</span>`;
+  const priTag = (p) => (["Urgent", "High"].includes(p) ? `<span class="pri" data-pri="${esc(p)}">${esc(p)}</span>` : "");
+  const doneSel = (q) => { if (!["Open", "Quoted", "Booked", "In transit"].includes(q.status)) return ""; const opts = DONE_OPTS.filter(([v]) => v !== q.status), mv = opts.filter(([v]) => !["Lost", "Cancelled"].includes(v)), en = opts.filter(([v]) => ["Lost", "Cancelled"].includes(v)); const it = (v, l, neg) => `<button type="button" class="menuitem ${neg ? "neg" : ""}" data-id="${esc(q.request_id)}" data-st="${v}">${esc(l)}</button>`; return `<details class="menu cmenu"><summary aria-label="Actions for ${esc(q.request_id)}">&bull;&bull;&bull;</summary><div class="pop"><div class="pophead">Move to</div>${mv.map(([v, l]) => it(v, l)).join("")}<div class="popsep"></div>${en.map(([v, l]) => it(v, l, 1)).join("")}</div></details>`; };
   const shipLine = (q) => {
     if (!["Booked", "In transit", "Delivered"].includes(q.status)) return "";
     const car = q.booked_carrier_id ? (S.carriers.find((c) => c.carrier_id === q.booked_carrier_id) || {}).legal_name : "";
     const late = q.status === "In transit" && q.delivery_date_est && q.delivery_date_est < today();
-    const bits = [car ? `<b>${esc(car)}</b>` : "", q.status === "Delivered" ? (q.delivered_date ? "delivered " + esc(fmtD(q.delivered_date)) : "") : [q.pickup_date ? "pickup " + esc(fmtD(q.pickup_date)) : "", q.delivery_date_est ? `<span class="${late ? "stale" : ""}">ETA ${esc(fmtD(q.delivery_date_est))}${late ? " (late)" : ""}</span>` : ""].filter(Boolean).join(" &middot; "), q.status !== "Delivered" && q.driver_phone ? `<a href="tel:${esc(q.driver_phone)}">${esc(q.driver_phone)}</a>` : ""].filter(Boolean);
+    const bits = [car ? `<b>${esc(car)}</b>` : "", q.status === "Delivered" ? (q.delivered_date ? "delivered " + esc(fmtShort(q.delivered_date)) : "") : [q.pickup_date ? "pickup " + esc(fmtShort(q.pickup_date)) : "", q.delivery_date_est ? `<span class="${late ? "stale" : ""}">ETA ${esc(fmtShort(q.delivery_date_est))}${late ? " (late)" : ""}</span>` : ""].filter(Boolean).join(" &middot; "), q.status !== "Delivered" && q.driver_phone ? `<a href="tel:${esc(q.driver_phone)}">${esc(q.driver_phone)}</a>` : ""].filter(Boolean);
     return bits.length ? `<div class="small" style="margin-top:2px">${bits.join(" &middot; ")}</div>` : "";
   };
   const card = (q) => {
     const cs = reqCarriers(q.request_id), best = reqBest(q.request_id);
-    return `<div class="rcard" data-pri="${esc(q.priority)}"><div class="rtop">${priBadge(q.priority)}<span class="mute small">${esc(q.request_id)}</span><span class="spacer"></span><span class="small"><b>${esc(q.owner)}</b></span></div>
+    return `<div class="rcard" data-pri="${esc(q.priority)}" data-id="${esc(q.request_id)}"><div class="rtop">${priTag(q.priority)}<span class="mute small">${esc(q.request_id)}</span><span class="spacer"></span>${avatar(q.owner)}${doneSel(q)}</div>
       <a class="rtitle" href="#/request/${esc(q.request_id)}">${esc(reqTitle(q))}</a>
-      <div class="small mute">${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted${best ? ` &middot; best rate <b>${esc(money(best.rate, best.cur))}</b>` : " &middot; no rates yet"}</div>
-      <div class="small mute">${q.ramps_required === "Yes" ? "Ramps needed &middot; " : ""}${q.posted ? "posted on boards &middot; " : ""}${q.customer_sell != null ? `sell ${esc(money(q.customer_sell, q.currency))} &middot; ` : ""}${ageTxt(q)}</div>
-      ${shipLine(q)}<div style="margin-top:8px">${doneSel(q)}</div></div>`;
+      <div class="small mute">${cs.length ? `${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted` : "No carriers contacted"}${best ? ` &middot; best <b>${esc(money(best.rate, best.cur))}</b>` : ""}</div>
+      <div class="small mute">${[q.ramps_required === "Yes" ? "Ramps needed" : "", q.posted ? "posted" : "", q.customer_sell != null ? `sell ${esc(money(q.customer_sell, q.currency))}` : "", ageTxt(q)].filter(Boolean).join(" &middot; ")}</div>
+      ${shipLine(q)}</div>`;
   };
   const cols = (V.done ? REQ_STATUS : ["Open", "Quoted", "Booked", "In transit", "Delivered"]);
   const body = V.mode === "board"
     ? `<div class="board">${cols.map((st) => { const items = sorted(live.filter((q) => q.status === st)); return `<section class="col" aria-label="${esc(REQ_LABEL[st])}"><h2>${esc(REQ_LABEL[st])} <span class="badge">${items.length}</span></h2>${items.map(card).join("") || '<div class="small mute">Nothing here</div>'}</section>`; }).join("")}</div>`
     : `<div class="row bulkbar" style="margin-bottom:8px"><span class="small mute">Tick requests, then move or close them together:</span><select id="bulksel" aria-label="Close selected as" style="width:auto"><option value="">Move selected to...</option>${DONE_OPTS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select><button id="bulkgo" type="button">Apply</button></div><table><thead><tr><th style="width:32px"><input type="checkbox" id="selall" aria-label="Select all"></th><th>Request</th><th>Priority</th><th>Owner</th><th>Status</th><th>Contacted</th><th>Best rate</th><th>Sell</th></tr></thead><tbody>${sorted(live).map((q) => { const b = reqBest(q.request_id); return `<tr class="clickable" data-id="${esc(q.request_id)}"><td><input type="checkbox" class="rsel" value="${esc(q.request_id)}" aria-label="Select ${esc(q.request_id)}"></td><td><a href="#/request/${esc(q.request_id)}" style="color:inherit"><b>${esc(reqTitle(q))}</b></a><div class="small mute">${esc(q.request_id)}${q.received_date ? " &middot; " + ageTxt(q) : ""}</div></td><td>${priBadge(q.priority)}</td><td>${esc(q.owner)}</td><td>${esc(REQ_LABEL[q.status])}</td><td>${reqCarriers(q.request_id).length}</td><td>${b ? esc(money(b.rate, b.cur)) : "-"}</td><td>${esc(money(q.customer_sell, q.currency))}</td></tr>`; }).join("")}</tbody></table>`;
   shell("requests", `<div class="row" style="margin-bottom:10px"><h1 style="margin:0">Requests</h1><span class="spacer"></span><a class="btn primary" href="#/request-new">New request</a></div>
-    <div class="row" style="margin-bottom:12px"><div class="chips"><button class="chip ${V.mode === "board" ? "on" : ""}" data-m="board">Board</button><button class="chip ${V.mode === "list" ? "on" : ""}" data-m="list">List</button></div>
+    <div class="row" style="margin-bottom:12px"><div class="seg" role="group" aria-label="View"><button class="${V.mode === "board" ? "on" : ""}" data-m="board">Board</button><button class="${V.mode === "list" ? "on" : ""}" data-m="list">List</button></div>
       <select id="rowner" aria-label="Owner" style="width:auto"><option value="">Everyone</option>${OWNERS.map((o) => `<option ${V.owner === o ? "selected" : ""}>${o}</option>`).join("")}</select>
       <label class="check" style="margin:0"><input type="checkbox" id="rdone" ${V.done ? "checked" : ""}>Show finished</label></div>
     ${live.length || V.mode === "board" ? body : '<div class="empty"><b>No requests</b>Add the first one.</div>'}`);
   $$("[data-m]").forEach((b) => (b.onclick = () => { V.mode = b.dataset.m; viewRequests(); }));
   $("#rowner").onchange = (e) => { V.owner = e.target.value; viewRequests(); };
   $("#rdone").onchange = (e) => { V.done = e.target.checked; viewRequests(); };
-  $$(".donesel").forEach((el) => (el.onchange = () => closeReqs([el.dataset.id], el.value)));
+  $$(".menuitem").forEach((b) => (b.onclick = () => closeReqs([b.dataset.id], b.dataset.st)));
+  $$(".rcard").forEach((c) => (c.onclick = (e) => { if (e.target.closest("a,button,summary,details")) return; location.hash = "#/request/" + c.dataset.id; }));
   if ($("#selall")) {
     $("#selall").onchange = (e) => $$(".rsel").forEach((c) => (c.checked = e.target.checked));
     $("#bulkgo").onclick = () => { const ids = $$(".rsel").filter((c) => c.checked).map((c) => c.value), st = $("#bulksel").value; if (!ids.length || !st) return toast("Tick some requests and choose an outcome", true); closeReqs(ids, st); };
@@ -837,8 +857,31 @@ async function viewRequest(id) {
   const bookedName = q.booked_carrier_id ? `${carrierName(q.booked_carrier_id)} [${q.booked_carrier_id}]` : "";
   const dl = `<datalist id="cpl">${S.carriers.map((c) => `<option value="${esc(c.legal_name)} [${esc(c.carrier_id)}]">`).join("")}</datalist>`;
   shell("requests", `<p><a href="#/requests">&larr; Requests</a></p>
-    <h1 style="margin:0 0 4px">${isNew ? "New request" : esc(reqTitle(q))}</h1>${isNew ? "" : `<div class="small mute" style="margin-bottom:12px">${esc(q.request_id)} &middot; ${esc(REQ_LABEL[q.status])} &middot; ${esc(q.owner)} &middot; ${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted${best ? ` &middot; best rate ${esc(money(best.rate, best.cur))}` : ""}${margin != null ? ` &middot; margin ${esc(money(margin, q.currency))}` : ""}</div>${["Open", "Quoted", "Booked", "In transit"].includes(q.status) ? `<div class="row" style="margin-bottom:12px">${DONE_OPTS.filter(([v]) => v !== q.status && !(q.status === "In transit" && ["Quoted", "Booked"].includes(v))).map(([v, l]) => `<button type="button" class="donebtn ${v === NEXT_ST[q.status] ? "primary" : ""}" data-st="${v}">${esc(l)}</button>`).join("")}</div>` : ""}`}
-    <div class="card"><h2>Request</h2><div class="grid">
+    <h1 style="margin:0 0 4px">${isNew ? "New request" : esc(reqTitle(q))}</h1>${isNew ? "" : `<div class="small mute" style="margin-bottom:14px">${esc(q.request_id)} &middot; ${esc(REQ_LABEL[q.status])} &middot; ${esc(q.owner)} &middot; ${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted${best ? ` &middot; best rate ${esc(money(best.rate, best.cur))}` : ""}${margin != null ? ` &middot; margin ${esc(money(margin, q.currency))}` : ""}</div>${reqStepper(q)}`}
+    <div class="rpage" data-live="${["Booked", "In transit", "Delivered"].includes(q.status) ? 1 : 0}">
+    ${isNew ? "" : `<div class="card c-car"><h2>Carriers contacted</h2>${cs.length ? `<table><thead><tr><th>Carrier</th><th>Last contact</th><th>Outcome</th><th>Rate</th><th>Ramps</th></tr></thead><tbody>${cs.map((x) => { const c = S.carriers.find((k) => k.carrier_id === x.carrier_id); return `<tr><td><a href="#/carrier/${esc(x.carrier_id)}"><b>${esc(carrierName(x.carrier_id))}</b></a>${x.n > 1 ? `<div class="small mute">${x.n} contacts</div>` : ""}</td><td class="small">${esc(fmtD(x.last.interaction_date))}<div class="mute">${esc(x.last.channel)}, ${esc(x.last.logged_by || "")}</div></td><td class="small">${esc(x.last.outcome || "")}</td><td>${x.rate != null ? `<b>${esc(money(x.rate, x.cur))}</b>` : '<span class="mute">-</span>'}</td><td>${tierBadge(c && c.best_tier)}</td></tr>`; }).join("")}</tbody></table>` : '<div class="small mute">No one contacted yet.</div>'}</div>
+    <div class="card c-log"><h2>Log a contact</h2><div class="small mute" style="margin-bottom:8px">Add a call, email or rate for this request. Calls pasted on the Call notes page can also be attached here.</div><div class="grid">
+      <div><label for="l_c">Carrier</label><input type="text" id="l_c" list="cpl" placeholder="Search a carrier"></div>
+      <div><label for="l_ch">How</label><select id="l_ch"><option>Phone</option><option>Email</option><option>Load board</option><option>Text</option></select></div>
+      <div><label for="l_dir">Direction</label><select id="l_dir"><option>Outbound</option><option>Inbound</option></select></div>
+      <div><label for="l_who">Logged by</label><select id="l_who">${["John", "Leonard"].map((o) => `<option ${q.owner === o ? "selected" : ""}>${o}</option>`).join("")}</select></div>
+      <div><label for="l_out">Outcome</label><input type="text" id="l_out" placeholder="Quote received, no capacity, waiting..."></div>
+      <div><label for="l_amt">Rate</label><input id="l_amt" type="number" step="any"></div>
+      <div><label for="l_cur">Currency</label><select id="l_cur"><option>CAD</option><option>USD</option><option>Unknown</option></select></div></div>
+      <label for="l_n" style="margin-top:8px">Notes</label><textarea id="l_n" rows="2"></textarea>
+      <div class="row" style="margin-top:8px"><button class="primary" id="l_go">Log contact</button></div></div>
+    <div class="card c-sug"><h2>Suggested carriers not yet contacted</h2><div class="small mute" style="margin-bottom:8px">Qualified carriers whose service area covers the pickup or delivery ${esc([q.origin_region, q.dest_region].filter(Boolean).join(" / ") || "region")}. Guessed coverage ranks lower.</div>
+      ${sugg.length ? `<table><tbody>${sugg.map(({ c, o, d }) => `<tr><td><a href="#/carrier/${esc(c.carrier_id)}"><b>${esc(c.legal_name)}</b></a><div class="small mute">${esc([c.base_city, c.base_region].filter(Boolean).join(", "))}</div></td><td>${tierBadge(c.best_tier)}</td><td class="small">${o ? "pickup " : ""}${d ? "delivery" : ""}</td><td class="small">${(() => { const k = primaryContact(c.carrier_id); return k ? [k.phone, k.email].filter(Boolean).map(esc).join("<br>") : '<span class="mute">no contact</span>'; })()}</td></tr>`).join("")}</tbody></table>` : '<div class="small mute">No matches. Set service areas on carriers to improve this.</div>'}</div>`}
+    ${isNew ? "" : `<details class="card c-ship" ${["Booked", "In transit", "Delivered"].includes(q.status) || ["pickup_date", "pickup_contact", "pickup_phone", "delivery_date_est", "delivery_contact", "delivery_phone", "driver_name", "driver_phone", "truck_ref", "bol_ref", "border_ref"].some((k) => q[k]) ? "open" : ""}><summary><h2 style="display:inline">Shipment details</h2> <span class="small mute">pickup, delivery, driver, border</span></summary><div class="grid" style="margin-top:10px">
+      ${inp("pickup_date", "Pickup date", "date")}${inp("pickup_window", "Pickup window or appointment")}${inp("pickup_contact", "Pickup contact name")}${inp("pickup_phone", "Pickup contact phone", "tel")}${inp("pickup_address", "Pickup address")}
+      ${inp("delivery_date_est", "Estimated delivery date", "date")}${inp("delivery_window", "Delivery window or appointment")}${inp("delivery_contact", "Delivery contact name")}${inp("delivery_phone", "Delivery contact phone", "tel")}${inp("delivery_address", "Delivery address")}
+      ${inp("driver_name", "Driver")}${inp("driver_phone", "Driver phone", "tel")}${inp("truck_ref", "Truck or trailer number")}${inp("bol_ref", "BOL or PRO number")}${inp("border_ref", "Border / ITN reference")}
+      ${inp("picked_up_date", "Picked up on", "date")}${inp("delivered_date", "Delivered on", "date")}</div>
+      <div class="row" style="margin-top:10px"><button class="primary" id="s_save">Save shipment details</button></div></details>
+    <div class="card c-trk"><h2>Tracking log</h2>${(IDX.upd[q.request_id] || []).length ? `<table><tbody>${[...(IDX.upd[q.request_id] || [])].sort((a, b) => String(b.at).localeCompare(String(a.at))).map((u) => `<tr><td class="small" style="white-space:nowrap">${esc(String(u.at).slice(0, 16).replace("T", " "))}<div class="mute">${esc(u.logged_by || "")}</div></td><td><span class="badge">${esc(u.kind)}</span></td><td>${esc(u.note || "")}</td></tr>`).join("")}</tbody></table>` : '<div class="small mute">No updates yet.</div>'}
+      <div class="grid" style="margin-top:10px"><div><label for="u_kind">Type</label><select id="u_kind">${["Check call", "Picked up", "Delayed", "Border", "Delivered", "Issue", "Other"].map((k) => `<option>${k}</option>`).join("")}</select></div><div><label for="u_who">Logged by</label><select id="u_who">${["Leonard", "John"].map((o) => `<option>${o}</option>`).join("")}</select></div><div class="wide"><label for="u_note">Update</label><input type="text" id="u_note" placeholder="Driver says on time, crossing the border at 2pm..."></div></div>
+      <div class="row" style="margin-top:10px"><button class="primary" id="u_go" type="button">Add update</button><span class="small mute">"Picked up" moves the load to In transit; "Delivered" moves it to Delivered.</span></div></div>`}
+    <details class="card c-req" ${isNew || q.status === "Open" ? "open" : ""}><summary><h2 style="display:inline">Request details</h2></summary><div class="grid" style="margin-top:12px">
       ${inp("customer", "Customer")}${inp("external_ref", "Reference (quote or load number)")}
       ${inp("origin_city", "Pickup city")}<div><label for="r_origin_region">Pickup state / province</label><select id="r_origin_region">${regionOptions(q.origin_region)}</select></div>
       ${inp("dest_city", "Delivery city")}<div><label for="r_dest_region">Delivery state / province</label><select id="r_dest_region">${regionOptions(q.dest_region)}</select></div>
@@ -852,29 +895,8 @@ async function viewRequest(id) {
       ${inp("carrier_buy", "Carrier rate booked", "number", 'step="any"')}
       <label class="check"><input type="checkbox" id="r_posted" ${q.posted ? "checked" : ""}>Posted on the load boards</label></div>
       <label for="r_notes" style="margin-top:10px">Notes</label><textarea id="r_notes" rows="4">${esc(q.notes || "")}</textarea>
-      <div class="row" style="margin-top:10px"><button class="primary" id="r_save">${isNew ? "Create request" : "Save"}</button>${isNew ? "" : '<button class="danger" id="r_del">Delete</button>'}</div></div>
-    ${isNew ? "" : `<details class="card" ${["Booked", "In transit", "Delivered"].includes(q.status) || ["pickup_date", "pickup_contact", "pickup_phone", "delivery_date_est", "delivery_contact", "delivery_phone", "driver_name", "driver_phone", "truck_ref", "bol_ref", "border_ref"].some((k) => q[k]) ? "open" : ""}><summary><h2 style="display:inline">Shipment details</h2> <span class="small mute">pickup, delivery, driver, border</span></summary><div class="grid" style="margin-top:10px">
-      ${inp("pickup_date", "Pickup date", "date")}${inp("pickup_window", "Pickup window or appointment")}${inp("pickup_contact", "Pickup contact name")}${inp("pickup_phone", "Pickup contact phone", "tel")}${inp("pickup_address", "Pickup address")}
-      ${inp("delivery_date_est", "Estimated delivery date", "date")}${inp("delivery_window", "Delivery window or appointment")}${inp("delivery_contact", "Delivery contact name")}${inp("delivery_phone", "Delivery contact phone", "tel")}${inp("delivery_address", "Delivery address")}
-      ${inp("driver_name", "Driver")}${inp("driver_phone", "Driver phone", "tel")}${inp("truck_ref", "Truck or trailer number")}${inp("bol_ref", "BOL or PRO number")}${inp("border_ref", "Border / ITN reference")}
-      ${inp("picked_up_date", "Picked up on", "date")}${inp("delivered_date", "Delivered on", "date")}</div>
-      <div class="row" style="margin-top:10px"><button class="primary" id="s_save">Save shipment details</button></div></details>
-    <div class="card"><h2>Tracking log</h2>${(IDX.upd[q.request_id] || []).length ? `<table><tbody>${[...(IDX.upd[q.request_id] || [])].sort((a, b) => String(b.at).localeCompare(String(a.at))).map((u) => `<tr><td class="small" style="white-space:nowrap">${esc(String(u.at).slice(0, 16).replace("T", " "))}<div class="mute">${esc(u.logged_by || "")}</div></td><td><span class="badge">${esc(u.kind)}</span></td><td>${esc(u.note || "")}</td></tr>`).join("")}</tbody></table>` : '<div class="small mute">No updates yet.</div>'}
-      <div class="grid" style="margin-top:10px"><div><label for="u_kind">Type</label><select id="u_kind">${["Check call", "Picked up", "Delayed", "Border", "Delivered", "Issue", "Other"].map((k) => `<option>${k}</option>`).join("")}</select></div><div><label for="u_who">Logged by</label><select id="u_who">${["Leonard", "John"].map((o) => `<option>${o}</option>`).join("")}</select></div><div class="wide"><label for="u_note">Update</label><input type="text" id="u_note" placeholder="Driver says on time, crossing the border at 2pm..."></div></div>
-      <div class="row" style="margin-top:10px"><button class="primary" id="u_go" type="button">Add update</button><span class="small mute">"Picked up" moves the load to In transit; "Delivered" moves it to Delivered.</span></div></div>`}
-    ${isNew ? "" : `<div class="card"><h2>Carriers contacted</h2>${cs.length ? `<table><thead><tr><th>Carrier</th><th>Last contact</th><th>Outcome</th><th>Rate</th><th>Ramps</th></tr></thead><tbody>${cs.map((x) => { const c = S.carriers.find((k) => k.carrier_id === x.carrier_id); return `<tr><td><a href="#/carrier/${esc(x.carrier_id)}"><b>${esc(carrierName(x.carrier_id))}</b></a>${x.n > 1 ? `<div class="small mute">${x.n} contacts</div>` : ""}</td><td class="small">${esc(fmtD(x.last.interaction_date))}<div class="mute">${esc(x.last.channel)}, ${esc(x.last.logged_by || "")}</div></td><td class="small">${esc(x.last.outcome || "")}</td><td>${x.rate != null ? `<b>${esc(money(x.rate, x.cur))}</b>` : '<span class="mute">-</span>'}</td><td>${tierBadge(c && c.best_tier)}</td></tr>`; }).join("")}</tbody></table>` : '<div class="small mute">No one contacted yet.</div>'}</div>
-    <div class="card"><h2>Log a contact</h2><div class="small mute" style="margin-bottom:8px">Add a call, email or rate for this request. Calls pasted on the Call notes page can also be attached here.</div><div class="grid">
-      <div><label for="l_c">Carrier</label><input type="text" id="l_c" list="cpl" placeholder="Search a carrier"></div>
-      <div><label for="l_ch">How</label><select id="l_ch"><option>Phone</option><option>Email</option><option>Load board</option><option>Text</option></select></div>
-      <div><label for="l_dir">Direction</label><select id="l_dir"><option>Outbound</option><option>Inbound</option></select></div>
-      <div><label for="l_who">Logged by</label><select id="l_who">${["John", "Leonard"].map((o) => `<option ${q.owner === o ? "selected" : ""}>${o}</option>`).join("")}</select></div>
-      <div><label for="l_out">Outcome</label><input type="text" id="l_out" placeholder="Quote received, no capacity, waiting..."></div>
-      <div><label for="l_amt">Rate</label><input id="l_amt" type="number" step="any"></div>
-      <div><label for="l_cur">Currency</label><select id="l_cur"><option>CAD</option><option>USD</option><option>Unknown</option></select></div></div>
-      <label for="l_n" style="margin-top:8px">Notes</label><textarea id="l_n" rows="2"></textarea>
-      <div class="row" style="margin-top:8px"><button class="primary" id="l_go">Log contact</button></div></div>
-    <div class="card"><h2>Suggested carriers not yet contacted</h2><div class="small mute" style="margin-bottom:8px">Qualified carriers whose service area covers the pickup or delivery ${esc([q.origin_region, q.dest_region].filter(Boolean).join(" / ") || "region")}. Guessed coverage ranks lower.</div>
-      ${sugg.length ? `<table><tbody>${sugg.map(({ c, o, d }) => `<tr><td><a href="#/carrier/${esc(c.carrier_id)}"><b>${esc(c.legal_name)}</b></a><div class="small mute">${esc([c.base_city, c.base_region].filter(Boolean).join(", "))}</div></td><td>${tierBadge(c.best_tier)}</td><td class="small">${o ? "pickup " : ""}${d ? "delivery" : ""}</td><td class="small">${(() => { const k = primaryContact(c.carrier_id); return k ? [k.phone, k.email].filter(Boolean).map(esc).join("<br>") : '<span class="mute">no contact</span>'; })()}</td></tr>`).join("")}</tbody></table>` : '<div class="small mute">No matches. Set service areas on carriers to improve this.</div>'}</div>`}`);
+      <div class="row" style="margin-top:10px"><button class="primary" id="r_save">${isNew ? "Create request" : "Save"}</button>${isNew ? "" : '<button class="danger" id="r_del">Delete</button>'}</div></details></div>`);
+  const curStep = $(".step.cur"); if (curStep) curStep.scrollIntoView({ inline: "center", block: "nearest" });
   const val = (k) => { const v = $("#r_" + k).value.trim(); return v === "" ? null : v; };
   $("#r_save").onclick = async () => {
     const bm = String($("#r_booked").value).match(/\[(C\d+)\]\s*$/);
@@ -906,7 +928,7 @@ async function viewRequest(id) {
     if (kind === "Delivered") await sb.from("load_request").update({ status: "Delivered", delivered_date: q.delivered_date || today() }).eq("request_id", q.request_id);
     await loadAll(["requests"]); toast("Update added"); viewRequest(q.request_id);
   };
-  $$(".donebtn").forEach((b) => (b.onclick = () => closeReqs([q.request_id], b.dataset.st)));
+  $$(".step, .closebtn").forEach((b) => (b.onclick = () => { if (b.dataset.st !== q.status) closeReqs([q.request_id], b.dataset.st); }));
   $("#r_del").onclick = async () => {
     if (!(await confirmDlg("Delete this request? Logged contacts stay on the carriers but lose the link."))) return;
     const { error } = await sb.from("load_request").delete().eq("request_id", q.request_id);
