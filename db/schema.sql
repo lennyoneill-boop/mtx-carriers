@@ -166,7 +166,15 @@ CREATE TABLE load_request (
   customer_sell   numeric(12,2),
   currency        text DEFAULT 'Unknown' CHECK (currency IN ('CAD','USD','Unknown')),
   gross_profit    numeric(12,2) GENERATED ALWAYS AS (customer_sell - carrier_buy) STORED,
-  notes           text
+  notes           text,
+  -- Requests workspace (migration load_request_workspace_fields)
+  priority        text NOT NULL DEFAULT 'Normal' CHECK (priority IN ('Urgent','High','Normal','Low')),
+  owner           text NOT NULL DEFAULT 'Unassigned' CHECK (owner IN ('Leonard','John','Unassigned')),
+  posted          boolean NOT NULL DEFAULT false,
+  quote_sent_date date,
+  ready_date      date,
+  dimensions      text,
+  created_at      timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE evidence (
@@ -219,6 +227,7 @@ CREATE TABLE interaction (
   notes           text
 );
 CREATE INDEX interaction_carrier_idx ON interaction(carrier_id, interaction_date);
+CREATE INDEX interaction_request_idx ON interaction(request_id);
 
 
 -- v1 additions
