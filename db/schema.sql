@@ -175,6 +175,7 @@ CREATE TABLE load_request (
   ready_date      date,
   dimensions      text,
   created_at      timestamptz NOT NULL DEFAULT now(),
+  sort_order      numeric, -- manual order within a board column; null sorts to the top
   -- Shipment tracking (migration load_request_shipment_tracking)
   pickup_date date, pickup_window text, pickup_address text, pickup_contact text, pickup_phone text,
   delivery_date_est date, delivery_window text, delivery_address text, delivery_contact text, delivery_phone text,

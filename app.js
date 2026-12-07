@@ -780,10 +780,33 @@ function reqStepper(q) {
 const NEXT_ST = { Open: "Quoted", Quoted: "Booked", Booked: "In transit", "In transit": "Delivered" };
 const DONE_OPTS = [["Quoted", "Quote sent to customer"], ["Booked", "Booked with a carrier"], ["In transit", "In transit (picked up)"], ["Delivered", "Delivered"], ["Lost", "Lost (went elsewhere)"], ["Cancelled", "Cancelled / no longer needed"]];
 const reqAge = (q) => (q.received_date ? Math.floor((Date.now() - new Date(q.received_date + "T12:00:00").getTime()) / 864e5) : null);
+async function moveReq(id, status, beforeId) {
+  const q = S.requests.find((x) => x.request_id === id); if (!q) return;
+  const col = $(`.col[data-st="${status}"]`);
+  const orig = [...col.querySelectorAll(".rcard")].map((c) => c.dataset.id);
+  const ids = orig.filter((x) => x !== id);
+  const at = beforeId && ids.includes(beforeId) ? ids.indexOf(beforeId) : ids.length;
+  ids.splice(at, 0, id);
+  const statusChanged = q.status !== status;
+  if (!statusChanged && ids.join() === orig.join()) return;
+  const extra = statusChanged ? { Quoted: { quote_sent_date: today() }, "In transit": { picked_up_date: today() }, Delivered: { delivered_date: today() } }[status] || {} : {};
+  const jobs = [];
+  ids.forEach((rid, k) => {
+    const r = S.requests.find((x) => x.request_id === rid), order = (k + 1) * 10, patch = {};
+    if (!r || (r.sort_order !== order)) patch.sort_order = order;
+    if (rid === id && statusChanged) Object.assign(patch, { status }, extra);
+    if (Object.keys(patch).length) jobs.push(sb.from("load_request").update(patch).eq("request_id", rid));
+  });
+  const res = await Promise.all(jobs); const bad = res.find((r) => r.error);
+  if (bad) toast(bad.error.message, true);
+  await loadAll(["requests"]);
+  toast(statusChanged ? `${id} moved to ${REQ_LABEL[status]}` : "Order saved");
+  viewRequests();
+}
 async function closeReqs(ids, status) {
   if (!ids.length) return;
   const extra = { Quoted: { quote_sent_date: today() }, "In transit": { picked_up_date: today() }, Delivered: { delivered_date: today() } }[status] || {};
-  const { error } = await sb.from("load_request").update({ status, ...extra }).in("request_id", ids);
+  const { error } = await sb.from("load_request").update({ status, sort_order: null, ...extra }).in("request_id", ids);
   if (error) return toast(error.message, true);
   await loadAll(["requests"]);
   toast(ids.length === 1 ? `${ids[0]} marked ${status}` : `${ids.length} requests marked ${status}`);
@@ -796,7 +819,7 @@ function viewRequests() {
   const V = (UI.rv ||= { mode: "board", owner: "", done: false });
   const recentDelivered = (q) => q.status !== "Delivered" || !q.delivered_date || Date.now() - new Date(q.delivered_date + "T12:00:00").getTime() < 14 * 864e5;
   const live = S.requests.filter((q) => V.done || (!["Lost", "Cancelled"].includes(q.status) && recentDelivered(q))).filter((q) => !V.owner || q.owner === V.owner);
-  const sorted = (arr) => [...arr].sort((a, b) => PRI_RANK[a.priority] - PRI_RANK[b.priority] || String(b.received_date || "").localeCompare(String(a.received_date || "")) || b.request_id.localeCompare(a.request_id));
+  const sorted = (arr) => [...arr].sort((a, b) => (a.sort_order == null ? (b.sort_order == null ? 0 : -1) : b.sort_order == null ? 1 : a.sort_order - b.sort_order) || PRI_RANK[a.priority] - PRI_RANK[b.priority] || String(b.received_date || "").localeCompare(String(a.received_date || "")) || b.request_id.localeCompare(a.request_id));
   const ageTxt = (q) => { const a = reqAge(q); if (a == null) return ""; const stale = a >= 7 && ["Open", "Quoted"].includes(q.status); return `<span class="${stale ? "stale" : ""}">${esc(fmtShort(q.received_date))} &middot; ${a === 0 ? "today" : a + "d ago"}</span>`; };
   const avatar = (o) => `<span class="avatar${o === "Unassigned" ? " none" : ""}" title="${esc(o)}">${o === "Unassigned" ? "" : esc(o[0])}</span>`;
   const priTag = (p) => (["Urgent", "High"].includes(p) ? `<span class="pri" data-pri="${esc(p)}">${esc(p)}</span>` : "");
@@ -831,12 +854,20 @@ function viewRequests() {
   $$(".menuitem").forEach((b) => (b.onclick = () => closeReqs([b.dataset.id], b.dataset.st)));
   $$(".rcard").forEach((c) => {
     c.ondragstart = (e) => { e.dataTransfer.setData("text/plain", c.dataset.id); e.dataTransfer.effectAllowed = "move"; setTimeout(() => c.classList.add("dragging"), 0); };
-    c.ondragend = () => { c.classList.remove("dragging"); $$(".col.over").forEach((x) => x.classList.remove("over")); };
+    c.ondragend = () => { c.classList.remove("dragging"); $$(".dropline").forEach((x) => x.remove()); $$(".col.over").forEach((x) => x.classList.remove("over")); };
   });
   $$(".board .col").forEach((col) => {
-    col.ondragover = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; col.classList.add("over"); };
-    col.ondragleave = (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove("over"); };
-    col.ondrop = (e) => { e.preventDefault(); col.classList.remove("over"); const id = e.dataTransfer.getData("text/plain"), q = S.requests.find((x) => x.request_id === id); if (q && q.status !== col.dataset.st) closeReqs([id], col.dataset.st); };
+    const clearLine = () => col.querySelectorAll(".dropline").forEach((x) => x.remove());
+    col.ondragover = (e) => {
+      e.preventDefault(); e.dataTransfer.dropEffect = "move"; col.classList.add("over");
+      const before = [...col.querySelectorAll(".rcard:not(.dragging)")].find((c) => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; }) || null;
+      col._before = before ? before.dataset.id : null;
+      let line = col.querySelector(".dropline");
+      if (!line) { line = document.createElement("div"); line.className = "dropline"; }
+      if (before) { if (line.nextElementSibling !== before) before.before(line); } else if (line !== col.lastElementChild) col.append(line);
+    };
+    col.ondragleave = (e) => { if (!col.contains(e.relatedTarget)) { col.classList.remove("over"); clearLine(); } };
+    col.ondrop = (e) => { e.preventDefault(); col.classList.remove("over"); clearLine(); const id = e.dataTransfer.getData("text/plain"); if (id) moveReq(id, col.dataset.st, col._before); };
   });
   $$(".rcard").forEach((c) => (c.onclick = (e) => { if (e.target.closest("a,button,summary,details")) return; location.hash = "#/request/" + c.dataset.id; }));
   if ($("#selall")) {
@@ -912,6 +943,7 @@ async function viewRequest(id) {
     const row = { customer: val("customer"), external_ref: val("external_ref"), origin_city: val("origin_city"), origin_region: val("origin_region"), dest_city: val("dest_city"), dest_region: val("dest_region"), equipment_description: val("equipment_description"), dimensions: val("dimensions"), ramps_required: val("ramps_required"), ready_date: val("ready_date"), status: val("status"), priority: val("priority"), owner: val("owner"), received_date: val("received_date"), customer_sell: val("customer_sell"), currency: val("currency"), quote_sent_date: val("quote_sent_date"), booked_carrier_id: bm ? bm[1] : null, carrier_buy: val("carrier_buy"), posted: $("#r_posted").checked, notes: val("notes") };
     if (!row.customer && !row.equipment_description && !row.dest_city) return toast("Add at least a customer, machine or delivery city", true);
     if (row.status === "Quoted" && !row.quote_sent_date) row.quote_sent_date = today();
+    if (!isNew && (row.priority !== q.priority || row.status !== q.status)) row.sort_order = null;
     $("#r_save").disabled = true;
     const rid = isNew ? nextId("R", 4, S.requests.map((x) => x.request_id)) : q.request_id;
     const { error } = isNew ? await sb.from("load_request").insert({ request_id: rid, ...row }) : await sb.from("load_request").update(row).eq("request_id", rid);
