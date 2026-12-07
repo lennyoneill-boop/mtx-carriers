@@ -160,7 +160,7 @@ CREATE TABLE load_request (
   lane_group      text,
   equipment_description text,
   ramps_required  text DEFAULT 'Unknown' CHECK (ramps_required IN ('Yes','No','Unknown')),
-  status          text NOT NULL DEFAULT 'Open' CHECK (status IN ('Open','Quoted','Booked','Delivered','Lost','Cancelled')),
+  status          text NOT NULL DEFAULT 'Open' CHECK (status IN ('Open','Quoted','Booked','In transit','Delivered','Lost','Cancelled')),
   booked_carrier_id text REFERENCES carrier(carrier_id),
   carrier_buy     numeric(12,2),
   customer_sell   numeric(12,2),
@@ -174,8 +174,25 @@ CREATE TABLE load_request (
   quote_sent_date date,
   ready_date      date,
   dimensions      text,
-  created_at      timestamptz NOT NULL DEFAULT now()
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  -- Shipment tracking (migration load_request_shipment_tracking)
+  pickup_date date, pickup_window text, pickup_address text, pickup_contact text, pickup_phone text,
+  delivery_date_est date, delivery_window text, delivery_address text, delivery_contact text, delivery_phone text,
+  driver_name text, driver_phone text, truck_ref text, bol_ref text, border_ref text,
+  picked_up_date date, delivered_date date
 );
+
+CREATE TABLE load_update (
+  update_id  text PRIMARY KEY,
+  request_id text NOT NULL REFERENCES load_request(request_id) ON DELETE CASCADE,
+  at         timestamptz NOT NULL DEFAULT now(),
+  kind       text NOT NULL DEFAULT 'Check call' CHECK (kind IN ('Check call','Picked up','Delayed','Border','Delivered','Issue','Other')),
+  note       text,
+  logged_by  text
+);
+CREATE INDEX load_update_request_idx ON load_update(request_id, at);
+ALTER TABLE load_update ENABLE ROW LEVEL SECURITY;
+CREATE POLICY load_update_all ON load_update FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
 CREATE TABLE evidence (
   evidence_id     text PRIMARY KEY,

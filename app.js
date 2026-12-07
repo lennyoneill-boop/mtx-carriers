@@ -3,8 +3,8 @@ import { CONFIG } from "./config.js";
 
 const sb = createClient(CONFIG.url, CONFIG.key);
 const $app = document.getElementById("app");
-const S = { carriers: [], contacts: [], trailers: [], service: [], evidence: [], regions: [], tiers: [], requests: [], reqInt: [], loaded: false };
-const IDX = { contacts: {}, trailers: {}, service: {}, evidence: {}, reqInt: {} };
+const S = { carriers: [], contacts: [], trailers: [], service: [], evidence: [], regions: [], tiers: [], requests: [], reqInt: [], updates: [], loaded: false };
+const IDX = { contacts: {}, trailers: {}, service: {}, evidence: {}, reqInt: {}, upd: {} };
 const UI = { q: "", f: {}, sel: new Set(), sort: "name", limit: 300, fopen: false, bopen: false };
 try { const sv = JSON.parse(localStorage.getItem("mtx_filters") || "null"); if (sv) { UI.f = sv.f || {}; UI.sort = sv.sort || "name"; } } catch (e) { /* storage unavailable */ }
 const saveFilters = () => { try { localStorage.setItem("mtx_filters", JSON.stringify({ f: UI.f, sort: UI.sort })); } catch (e) { /* ignore */ } };
@@ -79,6 +79,7 @@ async function loadAll(which) {
   if (want("evidence")) jobs.push(fetchAll("evidence", "*", "evidence_id").then((d) => { S.evidence = d; IDX.evidence = group(d, "carrier_id"); }));
   if (want("requests")) {
     jobs.push(fetchAll("load_request", "*", "request_id").then((d) => (S.requests = d)));
+    jobs.push(fetchAll("load_update", "*", "update_id").then((d) => { S.updates = d; IDX.upd = group(d, "request_id"); }));
     jobs.push(fetchAll("interaction", "*", "interaction_id").then((d) => { S.reqInt = d.filter((x) => x.request_id); IDX.reqInt = group(S.reqInt, "request_id"); }));
   }
   if (all) {
@@ -738,8 +739,8 @@ function viewLogin(msg = "") {
   };
 }
 // ---------- requests ----------
-const REQ_STATUS = ["Open", "Quoted", "Booked", "Delivered", "Lost", "Cancelled"];
-const REQ_LABEL = { Open: "Sourcing", Quoted: "Quote sent", Booked: "Booked", Delivered: "Delivered", Lost: "Lost", Cancelled: "Cancelled" };
+const REQ_STATUS = ["Open", "Quoted", "Booked", "In transit", "Delivered", "Lost", "Cancelled"];
+const REQ_LABEL = { Open: "Sourcing", Quoted: "Quote sent", Booked: "Booked", "In transit": "In transit", Delivered: "Delivered", Lost: "Lost", Cancelled: "Cancelled" };
 const PRIORITIES = ["Urgent", "High", "Normal", "Low"];
 const OWNERS = ["Leonard", "John", "Unassigned"];
 const PRI_RANK = { Urgent: 0, High: 1, Normal: 2, Low: 3 };
@@ -762,11 +763,13 @@ function reqCarriers(rid) {
 const reqBest = (rid) => reqCarriers(rid).find((x) => x.rate != null) || null;
 const priBadge = (p) => `<span class="badge ${p === "Urgent" ? "t4" : p === "High" ? "t3" : ""}">${esc(p)}</span>`;
 
-const DONE_OPTS = [["Booked", "Booked with a carrier"], ["Delivered", "Delivered"], ["Lost", "Lost (went elsewhere)"], ["Cancelled", "Cancelled / no longer needed"]];
+const NEXT_ST = { Open: "Quoted", Quoted: "Booked", Booked: "In transit", "In transit": "Delivered" };
+const DONE_OPTS = [["Quoted", "Quote sent to customer"], ["Booked", "Booked with a carrier"], ["In transit", "In transit (picked up)"], ["Delivered", "Delivered"], ["Lost", "Lost (went elsewhere)"], ["Cancelled", "Cancelled / no longer needed"]];
 const reqAge = (q) => (q.received_date ? Math.floor((Date.now() - new Date(q.received_date + "T12:00:00").getTime()) / 864e5) : null);
 async function closeReqs(ids, status) {
   if (!ids.length) return;
-  const { error } = await sb.from("load_request").update(status === "Quoted" ? { status, quote_sent_date: today() } : { status }).in("request_id", ids);
+  const extra = { Quoted: { quote_sent_date: today() }, "In transit": { picked_up_date: today() }, Delivered: { delivered_date: today() } }[status] || {};
+  const { error } = await sb.from("load_request").update({ status, ...extra }).in("request_id", ids);
   if (error) return toast(error.message, true);
   await loadAll(["requests"]);
   toast(ids.length === 1 ? `${ids[0]} marked ${status}` : `${ids.length} requests marked ${status}`);
@@ -774,22 +777,30 @@ async function closeReqs(ids, status) {
 }
 function viewRequests() {
   const V = (UI.rv ||= { mode: "board", owner: "", done: false });
-  const live = S.requests.filter((q) => V.done || !["Delivered", "Lost", "Cancelled"].includes(q.status)).filter((q) => !V.owner || q.owner === V.owner);
+  const recentDelivered = (q) => q.status !== "Delivered" || !q.delivered_date || Date.now() - new Date(q.delivered_date + "T12:00:00").getTime() < 14 * 864e5;
+  const live = S.requests.filter((q) => V.done || (!["Lost", "Cancelled"].includes(q.status) && recentDelivered(q))).filter((q) => !V.owner || q.owner === V.owner);
   const sorted = (arr) => [...arr].sort((a, b) => PRI_RANK[a.priority] - PRI_RANK[b.priority] || String(b.received_date || "").localeCompare(String(a.received_date || "")) || b.request_id.localeCompare(a.request_id));
   const ageTxt = (q) => { const a = reqAge(q); if (a == null) return ""; const stale = a >= 7 && ["Open", "Quoted"].includes(q.status); return `<span class="${stale ? "stale" : ""}">received ${esc(fmtD(q.received_date))} &middot; ${a === 0 ? "today" : a + "d ago"}</span>`; };
-  const doneSel = (q) => ["Open", "Quoted", "Booked"].includes(q.status) ? `<select class="donesel" data-id="${esc(q.request_id)}" aria-label="Mark ${esc(q.request_id)} done"><option value="">Move or finish...</option>${q.status === "Open" ? '<option value="Quoted">Quote sent to customer</option>' : ""}${DONE_OPTS.filter(([v]) => v !== q.status).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select>` : "";
+  const doneSel = (q) => ["Open", "Quoted", "Booked", "In transit"].includes(q.status) ? `<select class="donesel" data-id="${esc(q.request_id)}" aria-label="Mark ${esc(q.request_id)} done"><option value="">Move or finish...</option>${DONE_OPTS.filter(([v]) => v !== q.status).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select>` : "";
+  const shipLine = (q) => {
+    if (!["Booked", "In transit", "Delivered"].includes(q.status)) return "";
+    const car = q.booked_carrier_id ? (S.carriers.find((c) => c.carrier_id === q.booked_carrier_id) || {}).legal_name : "";
+    const late = q.status === "In transit" && q.delivery_date_est && q.delivery_date_est < today();
+    const bits = [car ? `<b>${esc(car)}</b>` : "", q.status === "Delivered" ? (q.delivered_date ? "delivered " + esc(fmtD(q.delivered_date)) : "") : [q.pickup_date ? "pickup " + esc(fmtD(q.pickup_date)) : "", q.delivery_date_est ? `<span class="${late ? "stale" : ""}">ETA ${esc(fmtD(q.delivery_date_est))}${late ? " (late)" : ""}</span>` : ""].filter(Boolean).join(" &middot; "), q.status !== "Delivered" && q.driver_phone ? `<a href="tel:${esc(q.driver_phone)}">${esc(q.driver_phone)}</a>` : ""].filter(Boolean);
+    return bits.length ? `<div class="small" style="margin-top:2px">${bits.join(" &middot; ")}</div>` : "";
+  };
   const card = (q) => {
     const cs = reqCarriers(q.request_id), best = reqBest(q.request_id);
     return `<div class="rcard" data-pri="${esc(q.priority)}"><div class="rtop">${priBadge(q.priority)}<span class="mute small">${esc(q.request_id)}</span><span class="spacer"></span><span class="small"><b>${esc(q.owner)}</b></span></div>
       <a class="rtitle" href="#/request/${esc(q.request_id)}">${esc(reqTitle(q))}</a>
       <div class="small mute">${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted${best ? ` &middot; best rate <b>${esc(money(best.rate, best.cur))}</b>` : " &middot; no rates yet"}</div>
       <div class="small mute">${q.ramps_required === "Yes" ? "Ramps needed &middot; " : ""}${q.posted ? "posted on boards &middot; " : ""}${q.customer_sell != null ? `sell ${esc(money(q.customer_sell, q.currency))} &middot; ` : ""}${ageTxt(q)}</div>
-      <div style="margin-top:8px">${doneSel(q)}</div></div>`;
+      ${shipLine(q)}<div style="margin-top:8px">${doneSel(q)}</div></div>`;
   };
-  const cols = (V.done ? REQ_STATUS : ["Open", "Quoted", "Booked"]);
+  const cols = (V.done ? REQ_STATUS : ["Open", "Quoted", "Booked", "In transit", "Delivered"]);
   const body = V.mode === "board"
     ? `<div class="board">${cols.map((st) => { const items = sorted(live.filter((q) => q.status === st)); return `<section class="col" aria-label="${esc(REQ_LABEL[st])}"><h2>${esc(REQ_LABEL[st])} <span class="badge">${items.length}</span></h2>${items.map(card).join("") || '<div class="small mute">Nothing here</div>'}</section>`; }).join("")}</div>`
-    : `<div class="row bulkbar" style="margin-bottom:8px"><span class="small mute">Tick requests, then move or close them together:</span><select id="bulksel" aria-label="Close selected as" style="width:auto"><option value="">Move selected to...</option><option value="Quoted">Quote sent to customer</option>${DONE_OPTS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select><button id="bulkgo" type="button">Apply</button></div><table><thead><tr><th style="width:32px"><input type="checkbox" id="selall" aria-label="Select all"></th><th>Request</th><th>Priority</th><th>Owner</th><th>Status</th><th>Contacted</th><th>Best rate</th><th>Sell</th></tr></thead><tbody>${sorted(live).map((q) => { const b = reqBest(q.request_id); return `<tr class="clickable" data-id="${esc(q.request_id)}"><td><input type="checkbox" class="rsel" value="${esc(q.request_id)}" aria-label="Select ${esc(q.request_id)}"></td><td><a href="#/request/${esc(q.request_id)}" style="color:inherit"><b>${esc(reqTitle(q))}</b></a><div class="small mute">${esc(q.request_id)}${q.received_date ? " &middot; " + ageTxt(q) : ""}</div></td><td>${priBadge(q.priority)}</td><td>${esc(q.owner)}</td><td>${esc(REQ_LABEL[q.status])}</td><td>${reqCarriers(q.request_id).length}</td><td>${b ? esc(money(b.rate, b.cur)) : "-"}</td><td>${esc(money(q.customer_sell, q.currency))}</td></tr>`; }).join("")}</tbody></table>`;
+    : `<div class="row bulkbar" style="margin-bottom:8px"><span class="small mute">Tick requests, then move or close them together:</span><select id="bulksel" aria-label="Close selected as" style="width:auto"><option value="">Move selected to...</option>${DONE_OPTS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select><button id="bulkgo" type="button">Apply</button></div><table><thead><tr><th style="width:32px"><input type="checkbox" id="selall" aria-label="Select all"></th><th>Request</th><th>Priority</th><th>Owner</th><th>Status</th><th>Contacted</th><th>Best rate</th><th>Sell</th></tr></thead><tbody>${sorted(live).map((q) => { const b = reqBest(q.request_id); return `<tr class="clickable" data-id="${esc(q.request_id)}"><td><input type="checkbox" class="rsel" value="${esc(q.request_id)}" aria-label="Select ${esc(q.request_id)}"></td><td><a href="#/request/${esc(q.request_id)}" style="color:inherit"><b>${esc(reqTitle(q))}</b></a><div class="small mute">${esc(q.request_id)}${q.received_date ? " &middot; " + ageTxt(q) : ""}</div></td><td>${priBadge(q.priority)}</td><td>${esc(q.owner)}</td><td>${esc(REQ_LABEL[q.status])}</td><td>${reqCarriers(q.request_id).length}</td><td>${b ? esc(money(b.rate, b.cur)) : "-"}</td><td>${esc(money(q.customer_sell, q.currency))}</td></tr>`; }).join("")}</tbody></table>`;
   shell("requests", `<div class="row" style="margin-bottom:10px"><h1 style="margin:0">Requests</h1><span class="spacer"></span><a class="btn primary" href="#/request-new">New request</a></div>
     <div class="row" style="margin-bottom:12px"><div class="chips"><button class="chip ${V.mode === "board" ? "on" : ""}" data-m="board">Board</button><button class="chip ${V.mode === "list" ? "on" : ""}" data-m="list">List</button></div>
       <select id="rowner" aria-label="Owner" style="width:auto"><option value="">Everyone</option>${OWNERS.map((o) => `<option ${V.owner === o ? "selected" : ""}>${o}</option>`).join("")}</select>
@@ -826,7 +837,7 @@ async function viewRequest(id) {
   const bookedName = q.booked_carrier_id ? `${carrierName(q.booked_carrier_id)} [${q.booked_carrier_id}]` : "";
   const dl = `<datalist id="cpl">${S.carriers.map((c) => `<option value="${esc(c.legal_name)} [${esc(c.carrier_id)}]">`).join("")}</datalist>`;
   shell("requests", `<p><a href="#/requests">&larr; Requests</a></p>
-    <h1 style="margin:0 0 4px">${isNew ? "New request" : esc(reqTitle(q))}</h1>${isNew ? "" : `<div class="small mute" style="margin-bottom:12px">${esc(q.request_id)} &middot; ${esc(REQ_LABEL[q.status])} &middot; ${esc(q.owner)} &middot; ${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted${best ? ` &middot; best rate ${esc(money(best.rate, best.cur))}` : ""}${margin != null ? ` &middot; margin ${esc(money(margin, q.currency))}` : ""}</div>${["Open", "Quoted", "Booked"].includes(q.status) ? `<div class="row" style="margin-bottom:12px">${q.status === "Open" ? '<button type="button" class="primary donebtn" data-st="Quoted">Quote sent to customer</button>' : ""}<span class="small mute">Finished with this one?</span>${DONE_OPTS.filter(([v]) => v !== q.status).map(([v, l]) => `<button type="button" class="donebtn" data-st="${v}">${esc(l)}</button>`).join("")}</div>` : ""}`}
+    <h1 style="margin:0 0 4px">${isNew ? "New request" : esc(reqTitle(q))}</h1>${isNew ? "" : `<div class="small mute" style="margin-bottom:12px">${esc(q.request_id)} &middot; ${esc(REQ_LABEL[q.status])} &middot; ${esc(q.owner)} &middot; ${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted${best ? ` &middot; best rate ${esc(money(best.rate, best.cur))}` : ""}${margin != null ? ` &middot; margin ${esc(money(margin, q.currency))}` : ""}</div>${["Open", "Quoted", "Booked", "In transit"].includes(q.status) ? `<div class="row" style="margin-bottom:12px">${DONE_OPTS.filter(([v]) => v !== q.status && !(q.status === "In transit" && ["Quoted", "Booked"].includes(v))).map(([v, l]) => `<button type="button" class="donebtn ${v === NEXT_ST[q.status] ? "primary" : ""}" data-st="${v}">${esc(l)}</button>`).join("")}</div>` : ""}`}
     <div class="card"><h2>Request</h2><div class="grid">
       ${inp("customer", "Customer")}${inp("external_ref", "Reference (quote or load number)")}
       ${inp("origin_city", "Pickup city")}<div><label for="r_origin_region">Pickup state / province</label><select id="r_origin_region">${regionOptions(q.origin_region)}</select></div>
@@ -842,6 +853,15 @@ async function viewRequest(id) {
       <label class="check"><input type="checkbox" id="r_posted" ${q.posted ? "checked" : ""}>Posted on the load boards</label></div>
       <label for="r_notes" style="margin-top:10px">Notes</label><textarea id="r_notes" rows="4">${esc(q.notes || "")}</textarea>
       <div class="row" style="margin-top:10px"><button class="primary" id="r_save">${isNew ? "Create request" : "Save"}</button>${isNew ? "" : '<button class="danger" id="r_del">Delete</button>'}</div></div>
+    ${isNew ? "" : `<details class="card" ${["Booked", "In transit", "Delivered"].includes(q.status) || ["pickup_date", "pickup_contact", "pickup_phone", "delivery_date_est", "delivery_contact", "delivery_phone", "driver_name", "driver_phone", "truck_ref", "bol_ref", "border_ref"].some((k) => q[k]) ? "open" : ""}><summary><h2 style="display:inline">Shipment details</h2> <span class="small mute">pickup, delivery, driver, border</span></summary><div class="grid" style="margin-top:10px">
+      ${inp("pickup_date", "Pickup date", "date")}${inp("pickup_window", "Pickup window or appointment")}${inp("pickup_contact", "Pickup contact name")}${inp("pickup_phone", "Pickup contact phone", "tel")}${inp("pickup_address", "Pickup address")}
+      ${inp("delivery_date_est", "Estimated delivery date", "date")}${inp("delivery_window", "Delivery window or appointment")}${inp("delivery_contact", "Delivery contact name")}${inp("delivery_phone", "Delivery contact phone", "tel")}${inp("delivery_address", "Delivery address")}
+      ${inp("driver_name", "Driver")}${inp("driver_phone", "Driver phone", "tel")}${inp("truck_ref", "Truck or trailer number")}${inp("bol_ref", "BOL or PRO number")}${inp("border_ref", "Border / ITN reference")}
+      ${inp("picked_up_date", "Picked up on", "date")}${inp("delivered_date", "Delivered on", "date")}</div>
+      <div class="row" style="margin-top:10px"><button class="primary" id="s_save">Save shipment details</button></div></details>
+    <div class="card"><h2>Tracking log</h2>${(IDX.upd[q.request_id] || []).length ? `<table><tbody>${[...(IDX.upd[q.request_id] || [])].sort((a, b) => String(b.at).localeCompare(String(a.at))).map((u) => `<tr><td class="small" style="white-space:nowrap">${esc(String(u.at).slice(0, 16).replace("T", " "))}<div class="mute">${esc(u.logged_by || "")}</div></td><td><span class="badge">${esc(u.kind)}</span></td><td>${esc(u.note || "")}</td></tr>`).join("")}</tbody></table>` : '<div class="small mute">No updates yet.</div>'}
+      <div class="grid" style="margin-top:10px"><div><label for="u_kind">Type</label><select id="u_kind">${["Check call", "Picked up", "Delayed", "Border", "Delivered", "Issue", "Other"].map((k) => `<option>${k}</option>`).join("")}</select></div><div><label for="u_who">Logged by</label><select id="u_who">${["Leonard", "John"].map((o) => `<option>${o}</option>`).join("")}</select></div><div class="wide"><label for="u_note">Update</label><input type="text" id="u_note" placeholder="Driver says on time, crossing the border at 2pm..."></div></div>
+      <div class="row" style="margin-top:10px"><button class="primary" id="u_go" type="button">Add update</button><span class="small mute">"Picked up" moves the load to In transit; "Delivered" moves it to Delivered.</span></div></div>`}
     ${isNew ? "" : `<div class="card"><h2>Carriers contacted</h2>${cs.length ? `<table><thead><tr><th>Carrier</th><th>Last contact</th><th>Outcome</th><th>Rate</th><th>Ramps</th></tr></thead><tbody>${cs.map((x) => { const c = S.carriers.find((k) => k.carrier_id === x.carrier_id); return `<tr><td><a href="#/carrier/${esc(x.carrier_id)}"><b>${esc(carrierName(x.carrier_id))}</b></a>${x.n > 1 ? `<div class="small mute">${x.n} contacts</div>` : ""}</td><td class="small">${esc(fmtD(x.last.interaction_date))}<div class="mute">${esc(x.last.channel)}, ${esc(x.last.logged_by || "")}</div></td><td class="small">${esc(x.last.outcome || "")}</td><td>${x.rate != null ? `<b>${esc(money(x.rate, x.cur))}</b>` : '<span class="mute">-</span>'}</td><td>${tierBadge(c && c.best_tier)}</td></tr>`; }).join("")}</tbody></table>` : '<div class="small mute">No one contacted yet.</div>'}</div>
     <div class="card"><h2>Log a contact</h2><div class="small mute" style="margin-bottom:8px">Add a call, email or rate for this request. Calls pasted on the Call notes page can also be attached here.</div><div class="grid">
       <div><label for="l_c">Carrier</label><input type="text" id="l_c" list="cpl" placeholder="Search a carrier"></div>
@@ -869,6 +889,23 @@ async function viewRequest(id) {
     if (!isNew) viewRequest(rid);
   };
   if (isNew) return;
+  $("#s_save").onclick = async () => {
+    const keys = ["pickup_date", "pickup_window", "pickup_contact", "pickup_phone", "pickup_address", "delivery_date_est", "delivery_window", "delivery_contact", "delivery_phone", "delivery_address", "driver_name", "driver_phone", "truck_ref", "bol_ref", "border_ref", "picked_up_date", "delivered_date"];
+    const row = {}; keys.forEach((k) => (row[k] = val(k)));
+    const { error } = await sb.from("load_request").update(row).eq("request_id", q.request_id);
+    if (error) return toast(error.message, true);
+    await loadAll(["requests"]); toast("Saved"); viewRequest(q.request_id);
+  };
+  $("#u_go").onclick = async () => {
+    const note = $("#u_note").value.trim(), kind = $("#u_kind").value;
+    if (!note && !["Picked up", "Delivered"].includes(kind)) return toast("Add a short note", true);
+    const uid = nextId("U", 5, S.updates.map((x) => x.update_id));
+    const { error } = await sb.from("load_update").insert({ update_id: uid, request_id: q.request_id, kind, note: note || null, logged_by: $("#u_who").value });
+    if (error) return toast(error.message, true);
+    if (kind === "Picked up" && ["Open", "Quoted", "Booked"].includes(q.status)) await sb.from("load_request").update({ status: "In transit", picked_up_date: q.picked_up_date || today() }).eq("request_id", q.request_id);
+    if (kind === "Delivered") await sb.from("load_request").update({ status: "Delivered", delivered_date: q.delivered_date || today() }).eq("request_id", q.request_id);
+    await loadAll(["requests"]); toast("Update added"); viewRequest(q.request_id);
+  };
   $$(".donebtn").forEach((b) => (b.onclick = () => closeReqs([q.request_id], b.dataset.st)));
   $("#r_del").onclick = async () => {
     if (!(await confirmDlg("Delete this request? Logged contacts stay on the carriers but lose the link."))) return;
