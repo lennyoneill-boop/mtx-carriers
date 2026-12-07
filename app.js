@@ -810,15 +810,15 @@ function viewRequests() {
   };
   const card = (q) => {
     const cs = reqCarriers(q.request_id), best = reqBest(q.request_id);
-    return `<div class="rcard" data-pri="${esc(q.priority)}" data-id="${esc(q.request_id)}"><div class="rtop">${priTag(q.priority)}<span class="mute small">${esc(q.request_id)}</span><span class="spacer"></span>${avatar(q.owner)}${doneSel(q)}</div>
-      <a class="rtitle" href="#/request/${esc(q.request_id)}">${esc(reqTitle(q))}</a>
+    return `<div class="rcard" draggable="true" data-pri="${esc(q.priority)}" data-id="${esc(q.request_id)}"><div class="rtop">${priTag(q.priority)}<span class="mute small">${esc(q.request_id)}</span><span class="spacer"></span>${avatar(q.owner)}${doneSel(q)}</div>
+      <a class="rtitle" draggable="false" href="#/request/${esc(q.request_id)}">${esc(reqTitle(q))}</a>
       <div class="small mute">${cs.length ? `${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted` : "No carriers contacted"}${best ? ` &middot; best <b>${esc(money(best.rate, best.cur))}</b>` : ""}</div>
       <div class="small mute">${[q.ramps_required === "Yes" ? "Ramps needed" : "", q.posted ? "posted" : "", q.customer_sell != null ? `sell ${esc(money(q.customer_sell, q.currency))}` : "", ageTxt(q)].filter(Boolean).join(" &middot; ")}</div>
       ${shipLine(q)}</div>`;
   };
   const cols = (V.done ? REQ_STATUS : ["Open", "Quoted", "Booked", "In transit", "Delivered"]);
   const body = V.mode === "board"
-    ? `<div class="board">${cols.map((st) => { const items = sorted(live.filter((q) => q.status === st)); return `<section class="col" aria-label="${esc(REQ_LABEL[st])}"><h2>${esc(REQ_LABEL[st])} <span class="badge">${items.length}</span></h2>${items.map(card).join("") || '<div class="small mute">Nothing here</div>'}</section>`; }).join("")}</div>`
+    ? `<div class="board">${cols.map((st) => { const items = sorted(live.filter((q) => q.status === st)); return `<section class="col" data-st="${st}" aria-label="${esc(REQ_LABEL[st])}"><h2>${esc(REQ_LABEL[st])} <span class="badge">${items.length}</span></h2>${items.map(card).join("") || '<div class="small mute">Nothing here</div>'}</section>`; }).join("")}</div>`
     : `<div class="row bulkbar" style="margin-bottom:8px"><span class="small mute">Tick requests, then move or close them together:</span><select id="bulksel" aria-label="Close selected as" style="width:auto"><option value="">Move selected to...</option>${DONE_OPTS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select><button id="bulkgo" type="button">Apply</button></div><table><thead><tr><th style="width:32px"><input type="checkbox" id="selall" aria-label="Select all"></th><th>Request</th><th>Priority</th><th>Owner</th><th>Status</th><th>Contacted</th><th>Best rate</th><th>Sell</th></tr></thead><tbody>${sorted(live).map((q) => { const b = reqBest(q.request_id); return `<tr class="clickable" data-id="${esc(q.request_id)}"><td><input type="checkbox" class="rsel" value="${esc(q.request_id)}" aria-label="Select ${esc(q.request_id)}"></td><td><a href="#/request/${esc(q.request_id)}" style="color:inherit"><b>${esc(reqTitle(q))}</b></a><div class="small mute">${esc(q.request_id)}${q.received_date ? " &middot; " + ageTxt(q) : ""}</div></td><td>${priBadge(q.priority)}</td><td>${esc(q.owner)}</td><td>${esc(REQ_LABEL[q.status])}</td><td>${reqCarriers(q.request_id).length}</td><td>${b ? esc(money(b.rate, b.cur)) : "-"}</td><td>${esc(money(q.customer_sell, q.currency))}</td></tr>`; }).join("")}</tbody></table>`;
   shell("requests", `<div class="row" style="margin-bottom:10px"><h1 style="margin:0">Requests</h1><span class="spacer"></span><a class="btn primary" href="#/request-new">New request</a></div>
     <div class="row" style="margin-bottom:12px"><div class="seg" role="group" aria-label="View"><button class="${V.mode === "board" ? "on" : ""}" data-m="board">Board</button><button class="${V.mode === "list" ? "on" : ""}" data-m="list">List</button></div>
@@ -829,6 +829,15 @@ function viewRequests() {
   $("#rowner").onchange = (e) => { V.owner = e.target.value; viewRequests(); };
   $("#rdone").onchange = (e) => { V.done = e.target.checked; viewRequests(); };
   $$(".menuitem").forEach((b) => (b.onclick = () => closeReqs([b.dataset.id], b.dataset.st)));
+  $$(".rcard").forEach((c) => {
+    c.ondragstart = (e) => { e.dataTransfer.setData("text/plain", c.dataset.id); e.dataTransfer.effectAllowed = "move"; setTimeout(() => c.classList.add("dragging"), 0); };
+    c.ondragend = () => { c.classList.remove("dragging"); $$(".col.over").forEach((x) => x.classList.remove("over")); };
+  });
+  $$(".board .col").forEach((col) => {
+    col.ondragover = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; col.classList.add("over"); };
+    col.ondragleave = (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove("over"); };
+    col.ondrop = (e) => { e.preventDefault(); col.classList.remove("over"); const id = e.dataTransfer.getData("text/plain"), q = S.requests.find((x) => x.request_id === id); if (q && q.status !== col.dataset.st) closeReqs([id], col.dataset.st); };
+  });
   $$(".rcard").forEach((c) => (c.onclick = (e) => { if (e.target.closest("a,button,summary,details")) return; location.hash = "#/request/" + c.dataset.id; }));
   if ($("#selall")) {
     $("#selall").onchange = (e) => $$(".rsel").forEach((c) => (c.checked = e.target.checked));
