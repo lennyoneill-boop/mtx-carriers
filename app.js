@@ -762,21 +762,34 @@ function reqCarriers(rid) {
 const reqBest = (rid) => reqCarriers(rid).find((x) => x.rate != null) || null;
 const priBadge = (p) => `<span class="badge ${p === "Urgent" ? "t4" : p === "High" ? "t3" : ""}">${esc(p)}</span>`;
 
+const DONE_OPTS = [["Booked", "Booked with a carrier"], ["Delivered", "Delivered"], ["Lost", "Lost (went elsewhere)"], ["Cancelled", "Cancelled / no longer needed"]];
+const reqAge = (q) => (q.received_date ? Math.floor((Date.now() - new Date(q.received_date + "T12:00:00").getTime()) / 864e5) : null);
+async function closeReqs(ids, status) {
+  if (!ids.length) return;
+  const { error } = await sb.from("load_request").update({ status }).in("request_id", ids);
+  if (error) return toast(error.message, true);
+  await loadAll(["requests"]);
+  toast(ids.length === 1 ? `${ids[0]} marked ${status}` : `${ids.length} requests marked ${status}`);
+  if (location.hash.startsWith("#/request/")) location.hash = "#/requests"; else viewRequests();
+}
 function viewRequests() {
   const V = (UI.rv ||= { mode: "board", owner: "", done: false });
   const live = S.requests.filter((q) => V.done || !["Delivered", "Lost", "Cancelled"].includes(q.status)).filter((q) => !V.owner || q.owner === V.owner);
   const sorted = (arr) => [...arr].sort((a, b) => PRI_RANK[a.priority] - PRI_RANK[b.priority] || String(b.received_date || "").localeCompare(String(a.received_date || "")) || b.request_id.localeCompare(a.request_id));
+  const ageTxt = (q) => { const a = reqAge(q); if (a == null) return ""; const stale = a >= 7 && ["Open", "Quoted"].includes(q.status); return `<span class="${stale ? "stale" : ""}">received ${esc(fmtD(q.received_date))} &middot; ${a === 0 ? "today" : a + "d ago"}</span>`; };
+  const doneSel = (q) => ["Open", "Quoted", "Booked"].includes(q.status) ? `<select class="donesel" data-id="${esc(q.request_id)}" aria-label="Mark ${esc(q.request_id)} done"><option value="">Mark done...</option>${DONE_OPTS.filter(([v]) => v !== q.status).map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select>` : "";
   const card = (q) => {
     const cs = reqCarriers(q.request_id), best = reqBest(q.request_id);
-    return `<a class="rcard" href="#/request/${esc(q.request_id)}" data-pri="${esc(q.priority)}"><div class="rtop">${priBadge(q.priority)}<span class="mute small">${esc(q.request_id)}</span><span class="spacer"></span><span class="small"><b>${esc(q.owner)}</b></span></div>
-      <div class="rtitle">${esc(reqTitle(q))}</div>
+    return `<div class="rcard" data-pri="${esc(q.priority)}"><div class="rtop">${priBadge(q.priority)}<span class="mute small">${esc(q.request_id)}</span><span class="spacer"></span><span class="small"><b>${esc(q.owner)}</b></span></div>
+      <a class="rtitle" href="#/request/${esc(q.request_id)}">${esc(reqTitle(q))}</a>
       <div class="small mute">${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted${best ? ` &middot; best rate <b>${esc(money(best.rate, best.cur))}</b>` : " &middot; no rates yet"}</div>
-      <div class="small mute">${q.ramps_required === "Yes" ? "Ramps needed" : ""}${q.posted ? " &middot; posted on boards" : ""}${q.customer_sell != null ? ` &middot; sell ${esc(money(q.customer_sell, q.currency))}` : ""}${q.ready_date ? ` &middot; ready ${esc(fmtD(q.ready_date))}` : ""}</div></a>`;
+      <div class="small mute">${q.ramps_required === "Yes" ? "Ramps needed &middot; " : ""}${q.posted ? "posted on boards &middot; " : ""}${q.customer_sell != null ? `sell ${esc(money(q.customer_sell, q.currency))} &middot; ` : ""}${ageTxt(q)}</div>
+      <div style="margin-top:8px">${doneSel(q)}</div></div>`;
   };
   const cols = (V.done ? REQ_STATUS : ["Open", "Quoted", "Booked"]);
   const body = V.mode === "board"
     ? `<div class="board">${cols.map((st) => { const items = sorted(live.filter((q) => q.status === st)); return `<section class="col" aria-label="${esc(REQ_LABEL[st])}"><h2>${esc(REQ_LABEL[st])} <span class="badge">${items.length}</span></h2>${items.map(card).join("") || '<div class="small mute">Nothing here</div>'}</section>`; }).join("")}</div>`
-    : `<table><thead><tr><th>Request</th><th>Priority</th><th>Owner</th><th>Status</th><th>Contacted</th><th>Best rate</th><th>Sell</th></tr></thead><tbody>${sorted(live).map((q) => { const b = reqBest(q.request_id); return `<tr class="clickable" data-id="${esc(q.request_id)}"><td><a href="#/request/${esc(q.request_id)}" style="color:inherit"><b>${esc(reqTitle(q))}</b></a><div class="small mute">${esc(q.request_id)}${q.ready_date ? " &middot; ready " + esc(fmtD(q.ready_date)) : ""}</div></td><td>${priBadge(q.priority)}</td><td>${esc(q.owner)}</td><td>${esc(REQ_LABEL[q.status])}</td><td>${reqCarriers(q.request_id).length}</td><td>${b ? esc(money(b.rate, b.cur)) : "-"}</td><td>${esc(money(q.customer_sell, q.currency))}</td></tr>`; }).join("")}</tbody></table>`;
+    : `<div class="row bulkbar" style="margin-bottom:8px"><span class="small mute">Tick requests, then close them together:</span><select id="bulksel" aria-label="Close selected as" style="width:auto"><option value="">Close selected as...</option>${DONE_OPTS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select><button id="bulkgo" type="button">Apply</button></div><table><thead><tr><th style="width:32px"><input type="checkbox" id="selall" aria-label="Select all"></th><th>Request</th><th>Priority</th><th>Owner</th><th>Status</th><th>Contacted</th><th>Best rate</th><th>Sell</th></tr></thead><tbody>${sorted(live).map((q) => { const b = reqBest(q.request_id); return `<tr class="clickable" data-id="${esc(q.request_id)}"><td><input type="checkbox" class="rsel" value="${esc(q.request_id)}" aria-label="Select ${esc(q.request_id)}"></td><td><a href="#/request/${esc(q.request_id)}" style="color:inherit"><b>${esc(reqTitle(q))}</b></a><div class="small mute">${esc(q.request_id)}${q.received_date ? " &middot; " + ageTxt(q) : ""}</div></td><td>${priBadge(q.priority)}</td><td>${esc(q.owner)}</td><td>${esc(REQ_LABEL[q.status])}</td><td>${reqCarriers(q.request_id).length}</td><td>${b ? esc(money(b.rate, b.cur)) : "-"}</td><td>${esc(money(q.customer_sell, q.currency))}</td></tr>`; }).join("")}</tbody></table>`;
   shell("requests", `<div class="row" style="margin-bottom:10px"><h1 style="margin:0">Requests</h1><span class="spacer"></span><a class="btn primary" href="#/request-new">New request</a></div>
     <div class="row" style="margin-bottom:12px"><div class="chips"><button class="chip ${V.mode === "board" ? "on" : ""}" data-m="board">Board</button><button class="chip ${V.mode === "list" ? "on" : ""}" data-m="list">List</button></div>
       <select id="rowner" aria-label="Owner" style="width:auto"><option value="">Everyone</option>${OWNERS.map((o) => `<option ${V.owner === o ? "selected" : ""}>${o}</option>`).join("")}</select>
@@ -785,7 +798,12 @@ function viewRequests() {
   $$("[data-m]").forEach((b) => (b.onclick = () => { V.mode = b.dataset.m; viewRequests(); }));
   $("#rowner").onchange = (e) => { V.owner = e.target.value; viewRequests(); };
   $("#rdone").onchange = (e) => { V.done = e.target.checked; viewRequests(); };
-  $$("tr.clickable").forEach((tr) => (tr.onclick = (e) => { if (e.target.closest("a")) return; location.hash = "#/request/" + tr.dataset.id; }));
+  $$(".donesel").forEach((el) => (el.onchange = () => closeReqs([el.dataset.id], el.value)));
+  if ($("#selall")) {
+    $("#selall").onchange = (e) => $$(".rsel").forEach((c) => (c.checked = e.target.checked));
+    $("#bulkgo").onclick = () => { const ids = $$(".rsel").filter((c) => c.checked).map((c) => c.value), st = $("#bulksel").value; if (!ids.length || !st) return toast("Tick some requests and choose an outcome", true); closeReqs(ids, st); };
+  }
+  $$("tr.clickable").forEach((tr) => (tr.onclick = (e) => { if (e.target.closest("a,input")) return; location.hash = "#/request/" + tr.dataset.id; }));
 }
 
 async function viewRequest(id) {
@@ -808,7 +826,7 @@ async function viewRequest(id) {
   const bookedName = q.booked_carrier_id ? `${carrierName(q.booked_carrier_id)} [${q.booked_carrier_id}]` : "";
   const dl = `<datalist id="cpl">${S.carriers.map((c) => `<option value="${esc(c.legal_name)} [${esc(c.carrier_id)}]">`).join("")}</datalist>`;
   shell("requests", `<p><a href="#/requests">&larr; Requests</a></p>
-    <h1 style="margin:0 0 4px">${isNew ? "New request" : esc(reqTitle(q))}</h1>${isNew ? "" : `<div class="small mute" style="margin-bottom:12px">${esc(q.request_id)} &middot; ${esc(REQ_LABEL[q.status])} &middot; ${esc(q.owner)} &middot; ${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted${best ? ` &middot; best rate ${esc(money(best.rate, best.cur))}` : ""}${margin != null ? ` &middot; margin ${esc(money(margin, q.currency))}` : ""}</div>`}
+    <h1 style="margin:0 0 4px">${isNew ? "New request" : esc(reqTitle(q))}</h1>${isNew ? "" : `<div class="small mute" style="margin-bottom:12px">${esc(q.request_id)} &middot; ${esc(REQ_LABEL[q.status])} &middot; ${esc(q.owner)} &middot; ${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted${best ? ` &middot; best rate ${esc(money(best.rate, best.cur))}` : ""}${margin != null ? ` &middot; margin ${esc(money(margin, q.currency))}` : ""}</div>${["Open", "Quoted", "Booked"].includes(q.status) ? `<div class="row" style="margin-bottom:12px"><span class="small mute">Finished with this one?</span>${DONE_OPTS.filter(([v]) => v !== q.status).map(([v, l]) => `<button type="button" class="donebtn" data-st="${v}">${esc(l)}</button>`).join("")}</div>` : ""}`}
     <div class="card"><h2>Request</h2><div class="grid">
       ${inp("customer", "Customer")}${inp("external_ref", "Reference (quote or load number)")}
       ${inp("origin_city", "Pickup city")}<div><label for="r_origin_region">Pickup state / province</label><select id="r_origin_region">${regionOptions(q.origin_region)}</select></div>
@@ -851,6 +869,7 @@ async function viewRequest(id) {
     if (!isNew) viewRequest(rid);
   };
   if (isNew) return;
+  $$(".donebtn").forEach((b) => (b.onclick = () => closeReqs([q.request_id], b.dataset.st)));
   $("#r_del").onclick = async () => {
     if (!(await confirmDlg("Delete this request? Logged contacts stay on the carriers but lose the link."))) return;
     const { error } = await sb.from("load_request").delete().eq("request_id", q.request_id);

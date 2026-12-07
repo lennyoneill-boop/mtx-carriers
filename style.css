@@ -190,3 +190,7 @@ button.stat:hover{transform:translateY(-2px);box-shadow:var(--shadow-up);backgro
 .rcard:hover{text-decoration:none;box-shadow:var(--shadow-up)}
 .rcard[data-pri="Urgent"]{border-left-color:var(--bad)}.rcard[data-pri="High"]{border-left-color:var(--s4)}.rcard[data-pri="Normal"]{border-left-color:var(--s3)}
 .rcard .rtop{display:flex;gap:8px;align-items:center;margin-bottom:4px}.rcard .rtitle{font-weight:600;margin-bottom:4px}
+.rcard .rtitle{display:block;color:var(--ink)}.rcard .rtitle:hover{text-decoration:underline}
+.rcard .donesel{width:auto;min-height:32px;padding:4px 8px;font-size:13px}
+.stale{color:var(--bad);font-weight:600}
+.bulkbar select,.bulkbar button{min-height:36px}
