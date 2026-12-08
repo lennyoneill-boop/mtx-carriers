@@ -15,6 +15,7 @@ Read this first. It is the working context for any new session on this repo.
 - App priority mapping: 1/3 High, 2/3 Normal, 3/3 Low. Urgent is set by hand.
 - Lyon terms apply to every load: driver loads and unloads; blind shipment (pickup, delivery and seller name must not reach the delivery site, or payment is cut 50%); a BOL and stamped border documents are required, or payment is cut 50%; dispatch and driver call both sites before arrival; the quoted dimensions must appear in the freight agreement.
 - Cross-border loads need a 72-hour notice, and SCAC, PARS and POE details. Matrix enters won loads into ITS by hand (out of scope).
+- Won-load flow (seen on R0046): Matrix sends Andrew the SCAC, PARS, POE and carrier name; Andrew submits the customs broker's (BorderBuddy: vehicles@borderbuddy.com, gbold@borderbuddy.com) ITN intake form with the EPA tag, certificate of origin, commercial invoice and spec plate, cc'ing the broker. Matrix must then email Andrew and the broker the planned pickup, border-crossing and delivery times.
 
 ## Data model and conventions
 - Tables: carrier, contact, trailer, evidence, interaction, service_area, region, load_request, load_update. View `v_carrier_status` gives status, best_tier and qualified.

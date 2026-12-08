@@ -34,7 +34,8 @@ Goal: stay inside the app. Every inbound signal (Andrew's emails, carrier replie
 ## Also
 - [ ] Rate confirmation generator with Lyon's terms; sending it upgrades carrier evidence to tier 1.
 - [ ] Blind-shipment guard (warn before seller or delivery details leave).
-- [ ] Border and document checklist; block Delivered until complete.
+- [ ] Border and document checklist; block Delivered until complete. Modelled on the won-load flow seen on R0046: Matrix sends SCAC, PARS and POE; Lyon submits the customs broker's ITN intake form (BorderBuddy) with EPA tag, certificate of origin, commercial invoice and spec plate, and cc's the broker; Matrix then owes Lyon and the broker the planned pickup, border-crossing and delivery times (crossing time matters most).
+- [ ] Won-load prompt: when a request moves to Booked, offer one click to draft the schedule email (pickup, crossing, delivery) to Andrew and the customs broker, and show a reminder on the card until it is sent.
 - [ ] Pricing assistant from past loads.
 - [ ] Driver check-call texts into the tracking log.
 - [ ] Automatic status updates to Andrew.
