@@ -845,7 +845,7 @@ function viewRequests() {
     const label = q.owner === "Unassigned" ? `Assign ${q.request_id}` : `${q.request_id} is with ${REP_LABEL[q.owner] || q.owner}. Change`;
     return `<details class="menu amenu"><summary aria-label="${esc(label)}" title="${esc(q.owner === "Unassigned" ? "Assign" : REP_LABEL[q.owner] || q.owner)}">${avatar(q.owner)}</summary><div class="pop"><div class="pophead">Assign to</div>${it("Leonard")}${it("John")}${q.owner !== "Unassigned" ? `<div class="popsep"></div><button type="button" class="menuitem assignitem" data-id="${esc(q.request_id)}" data-owner="Unassigned">Unassign</button>` : ""}</div></details>`;
   };
-  const priTag = (p) => (["Urgent", "High"].includes(p) ? `<span class="pri" data-pri="${esc(p)}">${esc(p)}</span>` : "");
+  const priTag = (p) => (PRIORITIES.includes(p) ? `<span class="pri" data-pri="${esc(p)}">${esc(p)}</span>` : "");
   const doneSel = (q) => { if (!["Open", "Quoted", "Booked", "In transit"].includes(q.status)) return ""; const opts = DONE_OPTS.filter(([v]) => v !== q.status), mv = opts.filter(([v]) => !["Lost", "Cancelled"].includes(v)), en = opts.filter(([v]) => ["Lost", "Cancelled"].includes(v)); const it = (v, l, neg) => `<button type="button" class="menuitem ${neg ? "neg" : ""}" data-id="${esc(q.request_id)}" data-st="${v}">${esc(l)}</button>`; return `<details class="menu cmenu"><summary aria-label="Actions for ${esc(q.request_id)}">&bull;&bull;&bull;</summary><div class="pop"><div class="pophead">Move to</div>${mv.map(([v, l]) => it(v, l)).join("")}<div class="popsep"></div>${en.map(([v, l]) => it(v, l, 1)).join("")}</div></details>`; };
   const shipLine = (q) => {
     if (!["Booked", "In transit", "Delivered"].includes(q.status)) return "";

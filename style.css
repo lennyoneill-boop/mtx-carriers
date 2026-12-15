@@ -288,7 +288,7 @@ button.stat{background:var(--card);color:var(--ink);padding:18px 20px}
 .rcard .small{line-height:1.45}
 .pri{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
 .pri::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
-.pri[data-pri="Urgent"]{color:var(--bad)}.pri[data-pri="High"]{color:var(--warn)}
+.pri[data-pri="Urgent"]{color:var(--bad)}.pri[data-pri="High"]{color:var(--warn)}.pri[data-pri="Normal"]{color:var(--accent)}.pri[data-pri="Low"]{color:var(--mute)}
 .avatar{width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none}
 .avatar.none{background:transparent;box-shadow:inset 0 0 0 1.5px var(--field)}
 .stale{color:var(--bad);font-weight:600}
