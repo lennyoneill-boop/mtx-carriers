@@ -359,3 +359,15 @@ dialog::backdrop{background:rgba(0,0,0,.35);-webkit-backdrop-filter:blur(6px);ba
 .board .col.over{background:color-mix(in srgb,var(--brand) 9%,transparent);outline:2px dashed var(--brand);outline-offset:4px}
 @media(max-width:760px){.board .col{min-height:0}}
 .dropline{height:4px;border-radius:2px;background:var(--brand);margin:-2px 0 8px;pointer-events:none}
+
+/* Assign menu: the owner circle on a board card */
+.amenu>summary,.amenu>summary:hover,.amenu[open]>summary{width:28px;min-width:28px;height:28px;min-height:28px;padding:0;border:0;border-radius:50%;background:transparent}
+.amenu>summary .avatar.none{transition:box-shadow .15s}
+.amenu>summary:hover .avatar.none,.amenu[open]>summary .avatar.none{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.amenu>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.amenu .pop{min-width:170px}
+.assignitem{gap:10px;align-items:center}
+.assignitem.on{font-weight:600}
+.assignitem:hover .avatar{background:#fff;color:var(--accent)}
+.rcard:has(.amenu[open]){z-index:30}
+@media (max-width:600px){.amenu>summary,.amenu>summary:hover,.amenu[open]>summary{width:36px;height:36px;min-width:36px;min-height:36px}}

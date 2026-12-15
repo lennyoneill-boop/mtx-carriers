@@ -803,6 +803,24 @@ async function moveReq(id, status, beforeId) {
   toast(statusChanged ? `${id} moved to ${REQ_LABEL[status]}` : "Order saved");
   viewRequests();
 }
+const REP_LABEL = { Leonard: "Len", John: "John" };
+// Tell the customer which rep has the load. Only for a real rep, and only when the owner changed.
+async function notifyAssign(id, owner, prev) {
+  if (!REP_LABEL[owner] || owner === prev) return;
+  const { data, error } = await sb.functions.invoke("notify-assignment", { body: { request_id: id } });
+  if (error || (data && data.error)) return toast(`Assigned, but the email failed: ${(data && data.error) || error.message}`, true);
+  if (data && data.sent) toast(`${id} assigned to ${REP_LABEL[owner]}. Emailed ${data.to.join(", ")}`);
+}
+async function assignReq(id, owner) {
+  const q = S.requests.find((x) => x.request_id === id); if (!q || q.owner === owner) return;
+  const prev = q.owner;
+  const { error } = await sb.from("load_request").update({ owner }).eq("request_id", id);
+  if (error) return toast(error.message, true);
+  await loadAll(["requests"]);
+  toast(owner === "Unassigned" ? `${id} unassigned` : `${id} assigned to ${REP_LABEL[owner] || owner}`);
+  viewRequests();
+  notifyAssign(id, owner, prev);
+}
 async function closeReqs(ids, status) {
   if (!ids.length) return;
   const extra = { Quoted: { quote_sent_date: today() }, "In transit": { picked_up_date: today() }, Delivered: { delivered_date: today() } }[status] || {};
@@ -822,6 +840,11 @@ function viewRequests() {
   const sorted = (arr) => [...arr].sort((a, b) => (a.sort_order == null ? (b.sort_order == null ? 0 : -1) : b.sort_order == null ? 1 : a.sort_order - b.sort_order) || PRI_RANK[a.priority] - PRI_RANK[b.priority] || String(b.received_date || "").localeCompare(String(a.received_date || "")) || b.request_id.localeCompare(a.request_id));
   const ageTxt = (q) => { const a = reqAge(q); if (a == null) return ""; const stale = a >= 7 && ["Open", "Quoted"].includes(q.status); return `<span class="${stale ? "stale" : ""}">${esc(fmtShort(q.received_date))} &middot; ${a === 0 ? "today" : a + "d ago"}</span>`; };
   const avatar = (o) => `<span class="avatar${o === "Unassigned" ? " none" : ""}" title="${esc(o)}">${o === "Unassigned" ? "" : esc(o[0])}</span>`;
+  const assignMenu = (q) => {
+    const it = (o) => `<button type="button" class="menuitem assignitem${q.owner === o ? " on" : ""}" data-id="${esc(q.request_id)}" data-owner="${o}">${avatar(o)}<span>${esc(REP_LABEL[o])}</span></button>`;
+    const label = q.owner === "Unassigned" ? `Assign ${q.request_id}` : `${q.request_id} is with ${REP_LABEL[q.owner] || q.owner}. Change`;
+    return `<details class="menu amenu"><summary aria-label="${esc(label)}" title="${esc(q.owner === "Unassigned" ? "Assign" : REP_LABEL[q.owner] || q.owner)}">${avatar(q.owner)}</summary><div class="pop"><div class="pophead">Assign to</div>${it("Leonard")}${it("John")}${q.owner !== "Unassigned" ? `<div class="popsep"></div><button type="button" class="menuitem assignitem" data-id="${esc(q.request_id)}" data-owner="Unassigned">Unassign</button>` : ""}</div></details>`;
+  };
   const priTag = (p) => (["Urgent", "High"].includes(p) ? `<span class="pri" data-pri="${esc(p)}">${esc(p)}</span>` : "");
   const doneSel = (q) => { if (!["Open", "Quoted", "Booked", "In transit"].includes(q.status)) return ""; const opts = DONE_OPTS.filter(([v]) => v !== q.status), mv = opts.filter(([v]) => !["Lost", "Cancelled"].includes(v)), en = opts.filter(([v]) => ["Lost", "Cancelled"].includes(v)); const it = (v, l, neg) => `<button type="button" class="menuitem ${neg ? "neg" : ""}" data-id="${esc(q.request_id)}" data-st="${v}">${esc(l)}</button>`; return `<details class="menu cmenu"><summary aria-label="Actions for ${esc(q.request_id)}">&bull;&bull;&bull;</summary><div class="pop"><div class="pophead">Move to</div>${mv.map(([v, l]) => it(v, l)).join("")}<div class="popsep"></div>${en.map(([v, l]) => it(v, l, 1)).join("")}</div></details>`; };
   const shipLine = (q) => {
@@ -833,7 +856,7 @@ function viewRequests() {
   };
   const card = (q) => {
     const cs = reqCarriers(q.request_id), best = reqBest(q.request_id);
-    return `<div class="rcard" draggable="true" data-pri="${esc(q.priority)}" data-id="${esc(q.request_id)}"><div class="rtop">${priTag(q.priority)}<span class="mute small">${esc(q.request_id)}</span><span class="spacer"></span>${avatar(q.owner)}${doneSel(q)}</div>
+    return `<div class="rcard" draggable="true" data-pri="${esc(q.priority)}" data-id="${esc(q.request_id)}"><div class="rtop">${priTag(q.priority)}<span class="mute small">${esc(q.request_id)}</span><span class="spacer"></span>${assignMenu(q)}${doneSel(q)}</div>
       <a class="rtitle" draggable="false" href="#/request/${esc(q.request_id)}">${esc(reqTitle(q))}</a>
       <div class="small mute">${cs.length ? `${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted` : "No carriers contacted"}${best ? ` &middot; best <b>${esc(money(best.rate, best.cur))}</b>` : ""}</div>
       <div class="small mute">${[q.ramps_required === "Yes" ? "Ramps needed" : "", q.posted ? "posted" : "", q.customer_sell != null ? `sell ${esc(money(q.customer_sell, q.currency))}` : "", ageTxt(q)].filter(Boolean).join(" &middot; ")}</div>
@@ -851,7 +874,8 @@ function viewRequests() {
   $$("[data-m]").forEach((b) => (b.onclick = () => { V.mode = b.dataset.m; viewRequests(); }));
   $("#rowner").onchange = (e) => { V.owner = e.target.value; viewRequests(); };
   $("#rdone").onchange = (e) => { V.done = e.target.checked; viewRequests(); };
-  $$(".menuitem").forEach((b) => (b.onclick = () => closeReqs([b.dataset.id], b.dataset.st)));
+  $$(".menuitem[data-st]").forEach((b) => (b.onclick = () => closeReqs([b.dataset.id], b.dataset.st)));
+  $$(".assignitem").forEach((b) => (b.onclick = (e) => { e.preventDefault(); b.closest("details").open = false; assignReq(b.dataset.id, b.dataset.owner); }));
   $$(".rcard").forEach((c) => {
     c.ondragstart = (e) => { e.dataTransfer.setData("text/plain", c.dataset.id); e.dataTransfer.effectAllowed = "move"; setTimeout(() => c.classList.add("dragging"), 0); };
     c.ondragend = () => { c.classList.remove("dragging"); $$(".dropline").forEach((x) => x.remove()); $$(".col.over").forEach((x) => x.classList.remove("over")); };
@@ -950,6 +974,7 @@ async function viewRequest(id) {
     if (error) { $("#r_save").disabled = false; return toast(error.message, true); }
     await loadAll(["requests"]); toast("Saved"); location.hash = "#/request/" + rid;
     if (!isNew) viewRequest(rid);
+    notifyAssign(rid, row.owner, isNew ? "Unassigned" : q.owner);
   };
   if (isNew) return;
   $("#s_save").onclick = async () => {

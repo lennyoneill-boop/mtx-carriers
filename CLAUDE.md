@@ -50,6 +50,8 @@ Read this first. It is the working context for any new session on this repo.
 ## Where things stand
 Built: carrier search, carrier page, add carrier with SAFER lookup, Call notes page, and the Requests workspace (board and list views, five stages, priority and owner, shipment details, tracking log, drag between stages and reorder within a column). Apple-style design.
 
+Email automation (Dec 2026): Andrew's requests reach `requests@lyonlifts.shipmtx.com` (Resend) and the edge function `inbound-email` creates the card (priority from his 1/3, 2/3, 3/3 code), looks up spec-sheet dimensions, picks carriers with `suggest_carriers`, and emails Leonard and John a summary with a carrier note that carries Lyon's terms. Assigning a card (owner circle on the board, or the owner field) calls `notify-assignment`, which emails the customer contact in `app_setting` (for now lennyoneill@gmail.com) and logs it in the tracking log. Function sources are in `supabase/functions/`; deploy them to Supabase after editing. Settings, codes and terms live in `app_setting`; allowed senders in `inbound_allowed_sender`; every received email in `inbound_email`.
+
 Open items:
 - Call notes needs the `ANTHROPIC_API_KEY` Supabase secret.
 - Temporary passwords must be changed. John should confirm his sign-in.

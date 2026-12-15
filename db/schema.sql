@@ -362,3 +362,43 @@ ALTER TABLE review_queue ENABLE ROW LEVEL SECURITY;
 CREATE POLICY review_queue_all ON review_queue FOR ALL TO authenticated USING (true) WITH CHECK (true);
 ALTER TABLE agent_run_log ENABLE ROW LEVEL SECURITY;
 CREATE POLICY agent_run_log_all ON agent_run_log FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+-- ---------- Inbound email (Resend -> edge function inbound-email) ----------
+-- Every email received at requests@<customer>.shipmtx.com, and what was done with it.
+CREATE TABLE inbound_email (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  received_at timestamptz NOT NULL DEFAULT now(),
+  resend_email_id text NOT NULL UNIQUE,
+  mailbox text, tag text, from_addr text, to_addr text[], subject text, text_body text,
+  status text NOT NULL DEFAULT 'received' CHECK (status IN ('received','processed','needs_review','ignored','error')),
+  carrier_id text REFERENCES carrier(carrier_id),
+  request_id text REFERENCES load_request(request_id),
+  interaction_id text REFERENCES interaction(interaction_id),
+  parsed jsonb, note text, reviewed_by uuid, reviewed_at timestamptz
+);
+CREATE INDEX inbound_email_status_idx ON inbound_email(status, received_at DESC);
+ALTER TABLE inbound_email ENABLE ROW LEVEL SECURITY;
+CREATE POLICY inbound_email_read ON inbound_email FOR SELECT TO authenticated USING (true);
+CREATE POLICY inbound_email_update ON inbound_email FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
+
+-- Who may send to each mailbox. Anyone else's email is logged and ignored.
+CREATE TABLE inbound_allowed_sender (
+  email text PRIMARY KEY CHECK (email = lower(email)),
+  mailbox text NOT NULL CHECK (mailbox IN ('calls','loads','requests','any')),
+  note text
+);
+ALTER TABLE inbound_allowed_sender ENABLE ROW LEVEL SECURITY;
+CREATE POLICY inbound_allowed_sender_all ON inbound_allowed_sender FOR ALL TO authenticated USING (true) WITH CHECK (true);
+CREATE TRIGGER audit_inbound_allowed_sender AFTER INSERT OR UPDATE OR DELETE ON inbound_allowed_sender FOR EACH ROW EXECUTE FUNCTION audit_row('email');
+
+-- Text settings for the email automation (app_param holds integers only). Keys in use:
+--   notify_to, notify_from, board_url, customer:<domain>, codes:<domain>, terms:<domain>,
+--   terms_cross_border:<domain>, rep:<owner>, assign_notify_to:<customer>, assign_greeting:<customer>, assign_test_mode
+CREATE TABLE app_setting (name text PRIMARY KEY, value text NOT NULL, note text);
+ALTER TABLE app_setting ENABLE ROW LEVEL SECURITY;
+CREATE POLICY app_setting_all ON app_setting FOR ALL TO authenticated USING (true) WITH CHECK (true);
+CREATE TRIGGER audit_app_setting AFTER INSERT OR UPDATE OR DELETE ON app_setting FOR EACH ROW EXECUTE FUNCTION audit_row('name');
+
+-- suggest_carriers(origin, dest, ramps, per_group): ranked carriers in three groups
+-- ('lane', 'pickup', 'delivery'), used by the new-request email. Full definition is in the
+-- Supabase migration "suggest_carriers_groups".
