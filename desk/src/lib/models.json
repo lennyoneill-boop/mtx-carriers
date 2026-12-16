@@ -1,0 +1,991 @@
+{
+  "reviewed": "2026-12-16",
+  "scope": "Model candidates for identification. No current inventory or verified transport claim.",
+  "families": {
+    "tele": "Telehandler",
+    "stick": "Telescopic boom",
+    "art": "Articulating boom",
+    "scissor": "Scissor lift",
+    "tow": "Towable boom",
+    "mast": "Vertical mast",
+    "fork": "Forklift",
+    "skid": "Skid steer",
+    "track": "Compact track loader",
+    "exc": "Mini excavator",
+    "loader": "Wheel loader",
+    "yard": "Yard tractor",
+    "pickup": "Pickup truck",
+    "semi": "Highway tractor",
+    "tower": "Light tower",
+    "crane": "Carry deck crane",
+    "unknown": "Identify machine"
+  },
+  "models": [
+    {
+      "id": "geniegth5519",
+      "make": "Genie",
+      "model": "GTH-5519",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/telehandlers/",
+      "spec": {
+        "lengthIn": 147,
+        "widthIn": 71,
+        "heightIn": 78,
+        "weightLb": 10360,
+        "title": "Genie NA · 2023 · p. 1",
+        "url": "https://www.genielift.com/docs/default-source/product-specifications/telehandlers/en/2023/gthspec_gth5519_en-us_na_lr.pdf#page=1",
+        "note": "Length excludes forks. Confirm fork position, attachments, serial and actual shipping weight.",
+        "altHeightIn": null,
+        "status": "reference_only",
+        "reviewed": "2026-12-16"
+      }
+    },
+    {
+      "id": "geniegth1056",
+      "make": "Genie",
+      "model": "GTH-1056",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": {
+        "lengthIn": 270,
+        "widthIn": 102,
+        "heightIn": 102,
+        "weightLb": 31900,
+        "title": "Genie NA · 2022 · p. 1",
+        "url": "https://www.genielift.com/docs/default-source/product-specifications/telehandlers/en/2022/gthspec_gth1056_en-us_na_lr.pdf#page=1",
+        "note": "Length excludes forks. Confirm fork position, attachments, serial and actual shipping weight.",
+        "altHeightIn": null,
+        "status": "reference_only",
+        "reviewed": "2026-12-16"
+      }
+    },
+    {
+      "id": "geniegth1256",
+      "make": "Genie",
+      "model": "GTH-1256",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": {
+        "lengthIn": 272,
+        "widthIn": 102,
+        "heightIn": 104,
+        "weightLb": 34500,
+        "title": "Genie NA · current · p. 1",
+        "url": "https://www.genielift.com/docs/default-source/product-specifications/telehandlers/en/current/gthspec_gth1256_en-us_na_lr.pdf#page=1",
+        "note": "Length excludes forks. Confirm fork position, attachments, serial and actual shipping weight.",
+        "altHeightIn": null,
+        "status": "reference_only",
+        "reviewed": "2026-12-16"
+      }
+    },
+    {
+      "id": "geniegth844",
+      "make": "Genie",
+      "model": "GTH-844",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product/2019-genie-gth-5519-telehandler-ll27-030/",
+      "spec": null
+    },
+    {
+      "id": "geniegth842",
+      "make": "Genie",
+      "model": "GTH-842",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlgg1055a",
+      "make": "JLG",
+      "model": "G10-55A",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/telehandlers/",
+      "spec": null
+    },
+    {
+      "id": "jlgg1255a",
+      "make": "JLG",
+      "model": "G12-55A",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/telehandlers/",
+      "spec": null
+    },
+    {
+      "id": "jlgg642a",
+      "make": "JLG",
+      "model": "G6-42A",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlgg943a",
+      "make": "JLG",
+      "model": "G9-43A",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlg1055",
+      "make": "JLG",
+      "model": "1055",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlg1255",
+      "make": "JLG",
+      "model": "1255",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/telehandlers/",
+      "spec": null
+    },
+    {
+      "id": "jlgg10",
+      "make": "JLG",
+      "model": "G10",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null,
+      "caution": "Family shorthand. Ask for the full model."
+    },
+    {
+      "id": "jlgg12",
+      "make": "JLG",
+      "model": "G12",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null,
+      "caution": "Family shorthand. Ask for the full model."
+    },
+    {
+      "id": "jlgg1055",
+      "make": "JLG",
+      "model": "G10-55",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlgg943",
+      "make": "JLG",
+      "model": "G9-43",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "cattl1055",
+      "make": "CAT",
+      "model": "TL1055",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/telehandlers/",
+      "spec": null
+    },
+    {
+      "id": "cattl1055d",
+      "make": "CAT",
+      "model": "TL1055D",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jcb50742",
+      "make": "JCB",
+      "model": "507-42",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jcb50942",
+      "make": "JCB",
+      "model": "509-42",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jcb51055tc",
+      "make": "JCB",
+      "model": "510-55TC",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jcb51056",
+      "make": "JCB",
+      "model": "510-56",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/telehandlers/",
+      "spec": null
+    },
+    {
+      "id": "jcb51256",
+      "make": "JCB",
+      "model": "512-56",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product/2019-genie-gth-5519-telehandler-ll27-030/",
+      "spec": null
+    },
+    {
+      "id": "jcb52560",
+      "make": "JCB",
+      "model": "525-60",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jcb50866",
+      "make": "JCB",
+      "model": "50866",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null,
+      "caution": "The 508-66TC is a candidate only. Request the complete suffix."
+    },
+    {
+      "id": "jcb50866tc",
+      "make": "JCB",
+      "model": "508-66TC",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "skytrak8042",
+      "make": "SkyTrak",
+      "model": "8042",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "skytrak10054",
+      "make": "SkyTrak",
+      "model": "10054",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/telehandlers/",
+      "spec": null
+    },
+    {
+      "id": "skytrak6042",
+      "make": "SkyTrak",
+      "model": "6042",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/telehandlers/",
+      "spec": null
+    },
+    {
+      "id": "sanysth1056",
+      "make": "Sany",
+      "model": "STH1056",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product/2019-genie-gth-5519-telehandler-ll27-030/",
+      "spec": null
+    },
+    {
+      "id": "manitoumt1440",
+      "make": "Manitou",
+      "model": "MT1440",
+      "kind": "tele",
+      "family": "Telehandler",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product/2019-genie-gth-5519-telehandler-ll27-030/",
+      "spec": null
+    },
+    {
+      "id": "genies40",
+      "make": "Genie",
+      "model": "S-40",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": {
+        "lengthIn": 291,
+        "widthIn": 90,
+        "heightIn": 98,
+        "weightLb": null,
+        "title": "Genie · manual 1000056 · S-40",
+        "url": "https://manuals.genielift.com/operators/english/1000056.pdf#page=40",
+        "note": "Check manual against serial and platform. Read weight on unit label.",
+        "altHeightIn": null,
+        "status": "reference_only",
+        "reviewed": "2026-12-16"
+      }
+    },
+    {
+      "id": "genies45",
+      "make": "Genie",
+      "model": "S-45",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/boom-lifts/",
+      "spec": null
+    },
+    {
+      "id": "genies65",
+      "make": "Genie",
+      "model": "S-65",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/boom-lifts/",
+      "spec": {
+        "lengthIn": 374,
+        "widthIn": 98,
+        "heightIn": 107,
+        "weightLb": null,
+        "title": "Genie · manual 114305 · S-65",
+        "url": "https://manuals.genielift.com/Operators/english/114305.pdf#page=62",
+        "note": "Check serial range and jib. Read actual weight on the unit label. Do not substitute an XC or TraX variant.",
+        "altHeightIn": null,
+        "status": "reference_only",
+        "reviewed": "2026-12-16"
+      }
+    },
+    {
+      "id": "genies85",
+      "make": "Genie",
+      "model": "S-85",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/boom-lifts/",
+      "spec": null
+    },
+    {
+      "id": "geniesx125",
+      "make": "Genie",
+      "model": "SX-125",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "geniesx150",
+      "make": "Genie",
+      "model": "SX-150",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlg460sj",
+      "make": "JLG",
+      "model": "460SJ",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlg660sj",
+      "make": "JLG",
+      "model": "660SJ",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlg860sj",
+      "make": "JLG",
+      "model": "860SJ",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/boom-lifts/",
+      "spec": {
+        "lengthIn": 480,
+        "widthIn": null,
+        "heightIn": null,
+        "weightLb": 36888,
+        "title": "JLG · 800 series · 860SJ",
+        "url": "https://dam.jlg.com/DigizuiteCore/LegacyService/api/assetstream/143075?timestamp=2026-07-29T22%3A46%3A09.7818615#page=2",
+        "note": "Length and base weight only. Verify serial generation, actual width, height, platform and options.",
+        "altHeightIn": null,
+        "status": "reference_only",
+        "reviewed": "2026-12-16"
+      }
+    },
+    {
+      "id": "zoomlionzt48j",
+      "make": "Zoomlion",
+      "model": "ZT48J",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product/2019-genie-s65-telescopic-boom-lift-ll27-031/",
+      "spec": null
+    },
+    {
+      "id": "zoomlionzt68j",
+      "make": "Zoomlion",
+      "model": "ZT68J",
+      "kind": "stick",
+      "family": "Telescopic boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product/2019-genie-s65-telescopic-boom-lift-ll27-031/",
+      "spec": null
+    },
+    {
+      "id": "geniez45",
+      "make": "Genie",
+      "model": "Z-45",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "geniez4525j",
+      "make": "Genie",
+      "model": "Z-45/25J",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "geniez4525jrt",
+      "make": "Genie",
+      "model": "Z-45/25JRT",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "geniez4525rt",
+      "make": "Genie",
+      "model": "Z-45/25RT",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "geniez6034",
+      "make": "Genie",
+      "model": "Z-60/34",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product/2019-genie-s65-telescopic-boom-lift-ll27-031/",
+      "spec": null
+    },
+    {
+      "id": "geniez6034rt",
+      "make": "Genie",
+      "model": "Z-60/34RT",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/boom-lifts/",
+      "spec": null
+    },
+    {
+      "id": "geniez8060",
+      "make": "Genie",
+      "model": "Z-80/60",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "geniez8060j",
+      "make": "Genie",
+      "model": "Z-80/60J",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "geniez135",
+      "make": "Genie",
+      "model": "Z-135",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "geniezx135",
+      "make": "Genie",
+      "model": "ZX-135",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlg600aj",
+      "make": "JLG",
+      "model": "600AJ",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlg800aj",
+      "make": "JLG",
+      "model": "800AJ",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "jlg1250ajp",
+      "make": "JLG",
+      "model": "1250AJP",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/boom-lifts/",
+      "spec": null
+    },
+    {
+      "id": "skyjacksj63aj",
+      "make": "Skyjack",
+      "model": "SJ63AJ",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product/2019-genie-s65-telescopic-boom-lift-ll27-031/",
+      "spec": null
+    },
+    {
+      "id": "manitouaetj43",
+      "make": "Manitou",
+      "model": "AETJ43",
+      "kind": "art",
+      "family": "Articulating boom",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null,
+      "caution": "Possible AETJ articulated family. Confirm the identity."
+    },
+    {
+      "id": "skyjacksj3219",
+      "make": "Skyjack",
+      "model": "SJ3219",
+      "kind": "scissor",
+      "family": "Scissor lift",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "skyjacksj4626",
+      "make": "Skyjack",
+      "model": "SJ4626",
+      "kind": "scissor",
+      "family": "Scissor lift",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "skyjacksj6832rt",
+      "make": "Skyjack",
+      "model": "SJ6832RT",
+      "kind": "scissor",
+      "family": "Scissor lift",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "skyjacksj7127rt",
+      "make": "Skyjack",
+      "model": "SJ7127RT",
+      "kind": "scissor",
+      "family": "Scissor lift",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": {
+        "lengthIn": 127,
+        "widthIn": 71,
+        "heightIn": 105.5,
+        "weightLb": 8420,
+        "title": "Skyjack · SJ7127/35 RT · p. 2",
+        "url": "https://www.skyjack.com/sites/default/files/literature-library/ANSI_SJ7127_35RT.pdf#page=2",
+        "note": "Height with rails up. OEM lists 77 in with rails down. Confirm actual rails and outrigger configuration.",
+        "altHeightIn": 77,
+        "status": "reference_only",
+        "reviewed": "2026-12-16"
+      }
+    },
+    {
+      "id": "skyjacksj7135",
+      "make": "Skyjack",
+      "model": "SJ7135",
+      "kind": "scissor",
+      "family": "Scissor lift",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null,
+      "caution": "Check suffix before selecting an RT reference."
+    },
+    {
+      "id": "skyjacksj7135rt",
+      "make": "Skyjack",
+      "model": "SJ7135RT",
+      "kind": "scissor",
+      "family": "Scissor lift",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/scissor-lifts/",
+      "spec": {
+        "lengthIn": 127,
+        "widthIn": 71,
+        "heightIn": 112.5,
+        "weightLb": 8850,
+        "title": "Skyjack · SJ7127/35 RT · p. 2",
+        "url": "https://www.skyjack.com/sites/default/files/literature-library/ANSI_SJ7127_35RT.pdf#page=2",
+        "note": "Height with rails up. OEM lists 84 in with rails down. Confirm actual rails and outrigger configuration.",
+        "altHeightIn": 84,
+        "status": "reference_only",
+        "reviewed": "2026-12-16"
+      }
+    },
+    {
+      "id": "skyjacksj9664rt",
+      "make": "Skyjack",
+      "model": "SJ9664RT",
+      "kind": "scissor",
+      "family": "Scissor lift",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "skyjacksj9664",
+      "make": "Skyjack",
+      "model": "SJ9664",
+      "kind": "scissor",
+      "family": "Scissor lift",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "geniegs4069rt",
+      "make": "Genie",
+      "model": "GS-4069RT",
+      "kind": "scissor",
+      "family": "Scissor lift",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "genietz3420",
+      "make": "Genie",
+      "model": "TZ-34/20",
+      "kind": "tow",
+      "family": "Towable boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/towable-boom-lifts/",
+      "spec": null
+    },
+    {
+      "id": "jlgt350",
+      "make": "JLG",
+      "model": "T350",
+      "kind": "tow",
+      "family": "Towable boom",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/towable-boom-lifts/",
+      "spec": null
+    },
+    {
+      "id": "geniegr20",
+      "make": "Genie",
+      "model": "GR-20",
+      "kind": "mast",
+      "family": "Vertical mast",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/vertical-mast-lifts/",
+      "spec": {
+        "lengthIn": 53,
+        "widthIn": 31.5,
+        "heightIn": 78,
+        "weightLb": 2513,
+        "title": "Genie · GR range · 2025",
+        "url": "https://www.genielift.com/docs/default-source/product-specifications/vertical-mast-lifts/en/2025/gr-12-gr-15-gr-20-product-specifications---2025---en-us.pdf#page=1",
+        "note": "Standard configuration. Confirm platform option and model year.",
+        "altHeightIn": null,
+        "status": "reference_only",
+        "reviewed": "2026-12-16"
+      }
+    },
+    {
+      "id": "toyota8fgu25",
+      "make": "Toyota",
+      "model": "8FGU25",
+      "kind": "fork",
+      "family": "Forklift",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/forklifts/",
+      "spec": null
+    },
+    {
+      "id": "bobcats650",
+      "make": "Bobcat",
+      "model": "S650",
+      "kind": "skid",
+      "family": "Skid steer",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "bobcatt450",
+      "make": "Bobcat",
+      "model": "T450",
+      "kind": "track",
+      "family": "Compact track loader",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "bobcatt590",
+      "make": "Bobcat",
+      "model": "T590",
+      "kind": "track",
+      "family": "Compact track loader",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "cat299d",
+      "make": "CAT",
+      "model": "299D",
+      "kind": "track",
+      "family": "Compact track loader",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "cat299d3",
+      "make": "CAT",
+      "model": "299D3",
+      "kind": "track",
+      "family": "Compact track loader",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "kubotau354",
+      "make": "Kubota",
+      "model": "U35-4",
+      "kind": "exc",
+      "family": "Mini excavator",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/earth-moving-equipment/",
+      "spec": null
+    },
+    {
+      "id": "volvol90h",
+      "make": "Volvo",
+      "model": "L90H",
+      "kind": "loader",
+      "family": "Wheel loader",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "ticoprospotter",
+      "make": "Tico",
+      "model": "ProSpotter",
+      "kind": "yard",
+      "family": "Yard tractor",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/yard-spotters/",
+      "spec": null
+    },
+    {
+      "id": "ottawaty30",
+      "make": "Ottawa",
+      "model": "TY30",
+      "kind": "yard",
+      "family": "Yard tractor",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/yard-spotters/",
+      "spec": null
+    },
+    {
+      "id": "capacitytj5000",
+      "make": "Capacity",
+      "model": "TJ5000",
+      "kind": "yard",
+      "family": "Yard tractor",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/yard-spotters/",
+      "spec": null
+    },
+    {
+      "id": "fordf250",
+      "make": "Ford",
+      "model": "F250",
+      "kind": "pickup",
+      "family": "Pickup truck",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/trucks/",
+      "spec": null
+    },
+    {
+      "id": "peterbilt389",
+      "make": "Peterbilt",
+      "model": "389",
+      "kind": "semi",
+      "family": "Highway tractor",
+      "labelStatus": "candidate",
+      "inventory": "https://lyonlifts.com/product-category/trucks/",
+      "spec": null
+    },
+    {
+      "id": "generacplt240",
+      "make": "Generac",
+      "model": "PLT240",
+      "kind": "tower",
+      "family": "Light tower",
+      "labelStatus": "candidate",
+      "inventory": "",
+      "spec": null
+    },
+    {
+      "id": "brodersonic200",
+      "make": "Broderson",
+      "model": "IC-200",
+      "kind": "crane",
+      "family": "Carry deck crane",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null,
+      "caution": "Confirm the series, attachments and counterweights."
+    },
+    {
+      "id": "skyjacksj46",
+      "make": "Skyjack",
+      "model": "SJ46",
+      "kind": "unknown",
+      "family": "Identify machine",
+      "labelStatus": "clarify",
+      "inventory": "",
+      "spec": null,
+      "caution": "Ambiguous family. Request a photo of the model plate."
+    }
+  ],
+  "stockExamples": [
+    {
+      "stock": "LL27-030",
+      "year": 2019,
+      "modelId": "geniegth5519",
+      "listedCity": "Brampton, ON",
+      "url": "https://lyonlifts.com/product/2019-genie-gth-5519-telehandler-ll27-030/",
+      "observed": "2026-12-16",
+      "availability": "unverified"
+    },
+    {
+      "stock": "LL27-031",
+      "year": 2019,
+      "modelId": "genies65",
+      "listedCity": "Waco, TX",
+      "url": "https://lyonlifts.com/product/2019-genie-s65-telescopic-boom-lift-ll27-031/",
+      "observed": "2026-12-16",
+      "availability": "unverified"
+    }
+  ]
+}
