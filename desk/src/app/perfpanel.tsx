@@ -26,6 +26,7 @@ export function PerformanceDrill({ d, now, open }: { d: Desk; now: number; open:
   ]
   const Row = ({ l, extra }: { l: Load; extra?: string }) => <button className="row" onClick={() => open(l.id)}><Strip units={l.units} mini /><div className="grow">{ref(l.id)} · {l.units[0].model}<small>{lane(l)} · {l.stage}</small></div><span>{extra}</span></button>
   return <>
+    <TrendChart d={d} now={now} />
     <div className="stats">{tiles.map(([k, t, v, s]) => <button key={k} className={"card padded stat" + (sel === k ? " on" : "")} aria-pressed={sel === k} onClick={() => setSel(k)}>{t}<h2>{v}</h2><small>{s}</small></button>)}</div>
     <section className="card padded">
       <h2>{tiles.find(t => t[0] === sel)![1]}</h2>
@@ -43,4 +44,32 @@ export function PerformanceDrill({ d, now, open }: { d: Desk; now: number; open:
       {codes.map((c, i) => { const a = d.loads.filter(l => l.code === c); return <div key={c} className="progress"><div className="between"><span>{c} · {meanings[i]}</span><strong>{a.filter(l => l.quote).length} / {a.length}</strong></div><progress max={a.length || 1} value={a.filter(l => l.quote).length} /></div> })}
     </section>
   </>
+}
+
+/* Requests received and quotes sent per day. Two counts on one axis; slots 1 and 2 of the validated palette. */
+const DAY = 86400000
+export function TrendChart({ d, now }: { d: Desk; now: number }) {
+  const [table, setTable] = useState(false), [hover, setHover] = useState<number | null>(null)
+  const days = 14, start = new Date(now); start.setHours(0, 0, 0, 0); const t0 = start.getTime() - (days - 1) * DAY
+  const bucket = (t?: number) => (t && t >= t0 && t < t0 + days * DAY ? Math.floor((t - t0) / DAY) : -1)
+  const recv = Array(days).fill(0), quoted = Array(days).fill(0)
+  for (const l of d.loads) { const a = bucket(l.created), b = bucket(l.quote?.time); if (a >= 0) recv[a]++; if (b >= 0) quoted[b]++ }
+  const max = Math.max(4, ...recv, ...quoted), top = Math.ceil(max / 2) * 2, W = 640, H = 210, L = 28, B = 26, T = 10, pw = W - L - 6, ph = H - B - T, gw = pw / days, bw = Math.min(14, gw / 2 - 3)
+  const y = (v: number) => T + ph - (v / top) * ph, label = (i: number) => new Date(t0 + i * DAY).toLocaleDateString("en-CA", { month: "short", day: "numeric" })
+  const total = recv.reduce((a, b) => a + b, 0), totalQ = quoted.reduce((a, b) => a + b, 0)
+  return <section className="card padded trend">
+    <div className="between"><h2>Last 14 days</h2><button className="text" aria-pressed={table} onClick={() => setTable(!table)}>{table ? "Show chart" : "Show as table"}</button></div>
+    <div className="legend"><span><i className="sw s1" />Requests received · {total}</span><span><i className="sw s2" />Quotes sent · {totalQ}</span></div>
+    {table ? <table className="cmp"><thead><tr><th>Day</th><th>Received</th><th>Quoted</th></tr></thead><tbody>{recv.map((v, i) => <tr key={i}><td>{label(i)}</td><td>{v}</td><td>{quoted[i]}</td></tr>)}</tbody></table>
+    : <div className="plot"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Requests received and quotes sent per day over the last 14 days. ${total} received, ${totalQ} quoted.`} onMouseLeave={() => setHover(null)}>
+      {Array.from({ length: top / 2 + 1 }, (_, k) => k * 2).map(v => <g key={v}><line x1={L} x2={W - 6} y1={y(v)} y2={y(v)} className="grid" /><text x={L - 6} y={y(v) + 4} textAnchor="end" className="tick">{v}</text></g>)}
+      {recv.map((v, i) => { const x0 = L + i * gw + gw / 2; return <g key={i}>
+        {v > 0 && <path className="s1" d={`M${x0 - bw - 1},${y(0)} v${-(y(0) - y(v))} h${bw} v${y(0) - y(v)} z`} />}
+        {quoted[i] > 0 && <path className="s2" d={`M${x0 + 1},${y(0)} v${-(y(0) - y(quoted[i]))} h${bw} v${y(0) - y(quoted[i])} z`} />}
+        {(i % 2 === 0 || i === days - 1) && <text x={x0} y={H - 8} textAnchor="middle" className="tick">{label(i)}</text>}
+        <rect x={L + i * gw} y={T} width={gw} height={ph} fill="transparent" onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${label(i)}: ${v} received, ${quoted[i]} quoted`} /></g> })}
+    </svg>
+      {hover !== null && <div className="tip" style={{ left: `${((L + hover * gw + gw / 2) / W) * 100}%` }}><strong>{label(hover)}</strong><span>{recv[hover]} received</span><span>{quoted[hover]} quoted</span></div>}</div>}
+    <small>Counts of sample requests by the day they were received and the day a quote was sent. Real received dates once connected.</small>
+  </section>
 }

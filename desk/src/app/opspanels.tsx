@@ -13,7 +13,7 @@ const hrs = (n: number) => n * 3600000
 
 /* ---------------- Review controls ---------------- */
 export function ReviewControls({ d, now, who, send, setWho, focus, detail, view, close }: { d: Desk; now: number; who: number; send: Send; setWho: (n: number) => void; focus: number; detail: number; view: string; close: () => void }) {
-  const x = d.ext!, [note, setNote] = useState(""), [copied, setCopied] = useState(false), [msg, setMsg] = useState(x.mail.outbox[0]?.id || "")
+  const x = d.ext!, [done, setDone] = useState<Record<string, boolean>>({}), [note, setNote] = useState(""), [copied, setCopied] = useState(false), [msg, setMsg] = useState(x.mail.outbox[0]?.id || "")
   const step = (view + (focus ? " · " + ref(focus) + " tab " + ["Overview", "Sourcing", "Pricing", "Activity", "Machines & deck", "Files", "Check calls"][detail] : ""))
   const report = ["Scenario: " + x.scenario, "Request: " + (focus ? ref(focus) : "none open"), "Step: " + step, "Operator: " + names[who], "Simulated time: " + fmtTime(now), "Note: " + (note || "(none)")].join("\n")
   const copy = async () => { try { await navigator.clipboard.writeText(report) } catch {} setCopied(true); setTimeout(() => setCopied(false), 1800) }
@@ -23,6 +23,10 @@ export function ReviewControls({ d, now, who, send, setWho, focus, detail, view,
     <h3>Scenario</h3>
     <div className="scn">{scenarios.map(s => <button key={s.name} className={"row" + (x.scenario === s.name ? " highlight" : "")} onClick={async () => { if (await send({ type: "scenario", name: s.name }, "Scenario loaded · " + s.name)) close() }}>
       <span><strong>{s.name}</strong><small>{s.blurb}</small></span><ShieldCheck size={15} /></button>)}</div>
+    {(() => { const sc = scenarios.find(z => z.name === x.scenario); if (!sc?.steps) return null
+      return <div className="walk" aria-label="Walkthrough"><strong>Walkthrough · {sc.name}</strong>
+        <ol>{sc.steps.map((t, i) => <li key={i}><label><input type="checkbox" checked={!!done[sc.name + i]} onChange={e => setDone({ ...done, [sc.name + i]: e.target.checked })} /><span>{t}</span></label></li>)}</ol>
+        <small>Expected: {sc.expect}</small></div> })()}
     <h3>Operator</h3>
     <div className="seg wide">{[1, 2].map(n => <button key={n} className={who === n ? "on" : ""} onClick={() => setWho(n)}>{names[n]}</button>)}</div>
     <small>Each browser tab is its own operator. Open a second tab and pick the other one to test two people at once.</small>
