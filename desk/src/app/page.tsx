@@ -84,6 +84,7 @@ import {
   completePlan,
 } from "../lib/desk"
 import Dialler from "./dialler"
+import { ReviewControls, Automation, BookingPanel, CarrierMessages, Notices } from "./opspanels"
 import { Machine } from "./equipment"
 import {Thumb, Strip, CompactRig, MachineEditor, Library, PlanPreview, DetailEquipment, DeckTool, ServicePanel, IntegrationPanel,PairExample} from "./machines"
 import {norm} from "../lib/measure"
@@ -586,7 +587,7 @@ export default function App() {
               <span>Search anything...</span>
               <kbd>⌘ K</kbd>
             </button>
-            <button className="sample" onClick={() => open("guide")}>
+            <button className="sample" onClick={() => open("review")}>
               Sample data
             </button>
             <button
@@ -1065,7 +1066,7 @@ export default function App() {
       {modal && (
         <Overlay
           key={modal + focus + cid}
-          wide={["detail","edit","library","deck"].includes(modal)}
+          wide={["detail","edit","library","deck","automation","review"].includes(modal)}
           sub={
             modal === "detail"
               ? ref(focus) + " · " + meanings[codes.indexOf(l.code)]
@@ -1085,6 +1086,8 @@ export default function App() {
               library:"Equipment library",
               deck:"Two machines on a step deck",
               integration:"Email integrations",
+              review:"Review controls",
+              automation:"Automation activity",
               guide: "Lyon Lifts desk guide",
               carrier: carrier?.name || "Add carrier",
               rate: "Add rate evidence",
@@ -1099,6 +1102,8 @@ export default function App() {
           {modal==="library"&&<Library d={d} preview={()=>open("deck")} pick={plan=>{setFocus(0);setStarter(plan);open("edit")}}/>}
           {modal==="deck"&&<PairExample choose={plan=>{setFocus(0);setStarter(plan);open("edit")}}/>}
           {modal==="integration"&&<IntegrationPanel d={d} change={change}/>}
+          {modal==="review"&&<ReviewControls d={d} now={now} who={who} send={change} setWho={n=>{operator.set(n);setWho(n)}} focus={focus} detail={detail} view={views[view]} close={dismiss}/>}
+          {modal==="automation"&&<Automation d={d} now={now} send={change} open={id=>request(id)}/>}
           {modal === "search" && (
             <>
               <input
@@ -1139,6 +1144,7 @@ export default function App() {
           )}
           {modal === "alerts" && (
             <>
+              <Notices d={d} now={now} who={who} send={change} open={id=>request(id)} />
               {tasks.map((l) => (
                 <button
                   key={l.id}
@@ -1172,6 +1178,7 @@ export default function App() {
               </p>
               <button className="row" onClick={()=>open("library")}><BookOpen/> Equipment library <ChevronRight/></button>
               <button className="row" onClick={()=>open("integration")}><Mail/> Email integrations <ChevronRight/></button>
+              <button className="row" onClick={()=>open("automation")}><Clock3/> Automation activity <ChevronRight/></button>
               <button className="row" onClick={themeToggle}>
                 {theme ? "Light" : "Dark"} theme {theme ? <Sun /> : <Moon />}
               </button>
@@ -2229,9 +2236,10 @@ function Detail({
               ))}
             </>
           )}
+          <CarrierMessages l={l} d={d} now={now} send={change} />
         </>
       )}
-      {detail === 2 && <Pricing {...{ l, d, now, change, sd }} />}
+      {detail === 2 && <><Pricing {...{ l, d, now, change, sd }} /><BookingPanel l={l} d={d} now={now} send={change} /></>}
       {detail === 3 && (
         <>
           {active(l) && (

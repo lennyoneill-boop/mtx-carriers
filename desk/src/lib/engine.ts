@@ -3,6 +3,8 @@
 import { apply, sample, active, ref, lane, stages } from "./desk.ts"
 import type { Desk } from "./desk.ts"
 import * as O from "./ops.ts"
+import * as B from "./book.ts"
+import { startScenario } from "./scenarios.ts"
 import type { Ctx } from "./ops.ts"
 export type { Ctx }
 
@@ -21,6 +23,10 @@ export function run(prev: Desk, cmd: any, ctx: Ctx): Desk {
   const type: string = cmd?.type
   if (typeof type !== "string") throw Error("Unknown command.")
   if (type === "reset") return fresh(ctx.t)
+  if (type === "move" && cmd.to === "Booked") {
+    const l0 = prev.loads.find(l => l.id === cmd.id)
+    if (l0) { const probe = structuredClone(prev); probe.ext ||= O.emptyExt(); const why = B.guard(probe, probe.loads.find(l => l.id === cmd.id)!, ctx.t); if (why.length) throw Error("Booking is blocked: " + why.join(" ")) }
+  }
   const base = OPS.test(type) ? structuredClone(prev) : apply(prev, cmd, ctx.t)
   const d = base
   const x = (d.ext ||= O.emptyExt())
@@ -28,11 +34,15 @@ export function run(prev: Desk, cmd: any, ctx: Ctx): Desk {
   if (!OPS.test(type)) {
     // hooks on original commands
     if (type === "assign") O.assignTask(x, d.loads.find(l => l.id === cmd.id)!, cmd.owner, ctx)
-    if (type === "save" && cmd.id) {
-      const before = prev.loads.find(l => l.id === cmd.id), after = d.loads.find(l => l.id === cmd.id)
-      if (before && after && before.offers.length && !after.offers.length) {
-        O.stopOutreach(x, cmd.id, "Plan revised")
-        delete x.releases[cmd.id]; delete x.awards[cmd.id]; delete x.accepts[cmd.id]
+    if (type === "save") {
+      const id = cmd.id || d.loads[0].id, after = d.loads.find(l => l.id === id), before = prev.loads.find(l => l.id === id)
+      if (after) {
+        if (before && !x.revisions.some(r => r.request === id)) B.noteRevision(x, before, ctx, "Initial plan")
+        const changed = B.noteRevision(x, after, ctx, "Plan revised by " + O.who(ctx.actor))
+        if (changed) { // a material change expires everything that depended on the old plan
+          const n = O.stopOutreach(x, id, "Plan revised"); B.retireApprovals(x, id)
+          after.events.unshift({ time: ctx.t, text: "Revision " + B.revOf(x, id) + " saved · release, award and acceptance retired" + (n ? " · " + n + " carrier message(s) stopped" : "") })
+        }
       }
     }
     if (type === "move" && cmd.to === "Lost") O.stopOutreach(x, cmd.id, "Request closed")
@@ -57,6 +67,12 @@ export function run(prev: Desk, cmd: any, ctx: Ctx): Desk {
     else { x.mail.hold = x.mail.hold.filter(i => i !== l.id); summary = "Hold released" }
   } else if (type.startsWith("task.") || type.startsWith("notice.")) {
     summary = O.taskCmd(x, cmd, ctx)
+  } else if (type === "scenario") {
+    const keep = prev.ext?.feedback || []
+    const n = startScenario(String(cmd.name), ctx); n.ext!.feedback = keep; n.ext!.seq = (prev.ext?.seq || 0)
+    O.logIt(n.ext!, ctx, "scenario", "Scenario · " + cmd.name); return n
+  } else if (type.startsWith("plan.")) {
+    summary = B.planCmd(x, cmd, ctx, d)
   } else if (type === "feedback") {
     const text = String(cmd.text || "").trim().slice(0, 600); if (!text) throw Error("Write a note first.")
     x.feedback.unshift(new Date(ctx.t).toISOString().slice(0, 16) + " · " + O.who(ctx.actor) + " · " + (cmd.context || "") + " · " + text); x.feedback.length = Math.min(x.feedback.length, 100); summary = "Feedback note saved"

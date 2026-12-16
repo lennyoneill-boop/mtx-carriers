@@ -1554,4 +1554,12 @@ ul.why li{display:flex;justify-content:space-between;gap:12px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;background:transparent;padding:5px 11px;font-size:13px;cursor:pointer;color:inherit}
 .seg button.on{background:var(--brand);color:#fff}
+.row.static{cursor:default;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);text-align:left}
+.row.static small,.scn small{display:block;color:var(--sub);font-weight:400}
+.exc{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.pill{font-size:12px;font-weight:650;padding:2px 9px;border-radius:99px;background:var(--line)}
+.pill.Bounced,.pill.Failed,.pill.Stopped{background:#fde8e4;color:#b3261e}.pill.Delivered,.pill.Replied,.pill.Sent{background:#e1f4ec;color:#0f7a58}.pill.Uncertain{background:#fff3dc;color:#8a5a00}
+.seg.wide{display:flex}.seg.wide button{flex:1;padding:9px}
+.gate{display:flex;flex-direction:column;gap:2px;margin:8px 0}.gate div{display:flex;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)}.gate span{flex:1}.gate b{font-weight:650;font-size:13px}
+.scn .row{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px}
 

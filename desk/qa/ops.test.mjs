@@ -91,3 +91,38 @@ test("reset returns a fresh store", () => {
   let d = fresh(T0); d = run(d, { type: "dial.start" }, ctx(1)); d = run(d, { type: "reset" }, ctx(1, 5))
   assert.equal(Object.keys(d.ext.dial.sessions).length, 0)
 })
+
+import * as B from "../src/lib/book.ts"
+function toQuoted(d) {
+  // R1049: 1/3, border, two verified offers. Quote the first offer.
+  d = run(d, { type: "quote", id: 1049, quote: { offer: 1, buy: 3200, fees: 40, method: "Margin %", target: 10, basis: "Test" } }, ctx(1, 1)); return d
+}
+test("booking is blocked until release, award, acceptance and border plan match the current revision", () => {
+  let d = toQuoted(fresh(T0))
+  const move = (d) => run(d, { type: "move", id: 1049, to: "Booked", confirmed: true }, ctx(1, 50))
+  assert.throws(() => move(d), /blocked/i)
+  d = run(d, { type: "plan.release", id: 1049 }, ctx(1, 2)); assert.throws(() => move(d), /Award|acceptance/i)
+  d = run(d, { type: "plan.accept", id: 1049 }, ctx(1, 3)); assert.throws(() => move(d), /Award/i)
+  d = run(d, { type: "plan.award", id: 1049 }, ctx(1, 4)); assert.throws(() => move(d), /Border plan/i)
+  d = run(d, { type: "plan.border", id: 1049, scac: "TEST", pars: "TEST1234", poe: "Sample POE" }, ctx(1, 5))
+  const g = B.guard(d, d.loads.find(x => x.id === 1049), T0 + 6)
+  // anything left must not be about approvals
+  assert.ok(!g.some(r => /release|award|acceptance|Border/i.test(r)), g.join("|"))
+})
+test("acceptance may arrive before the award", () => {
+  let d = toQuoted(fresh(T0)); d = run(d, { type: "plan.accept", id: 1049 }, ctx(1, 2)); d = run(d, { type: "plan.award", id: 1049 }, ctx(1, 3))
+  assert.ok(d.ext.accepts[1049] && d.ext.awards[1049])
+})
+test("a material plan change retires approvals and stops carrier messages", () => {
+  let d = toQuoted(fresh(T0)); d = run(d, { type: "plan.release", id: 1049 }, ctx(1, 2)); d = run(d, { type: "mail.send", request: 1049, carriers: [1] }, ctx(1, 3))
+  const plan = structuredClone(d.loads.find(x => x.id === 1049)); plan.stops[1].city = "Regina, SK"
+  const { id, stage, created, offers, quote, done, events, service, ...p } = plan
+  d = run(d, { type: "save", id: 1049, plan: p }, ctx(1, 5))
+  assert.equal(d.ext.releases[1049], undefined); assert.equal(d.ext.mail.outbox[0].state, "Stopped"); assert.ok(d.ext.revisions.filter(r => r.request === 1049).length >= 2)
+})
+
+import { scenarios } from "../src/lib/scenarios.ts"
+test("every named scenario starts and the email scenario has exactly one draft", () => {
+  for (const s of scenarios) { const d = run(fresh(T0), { type: "scenario", name: s.name }, ctx(1)); assert.equal(d.ext.scenario, s.name) }
+  const d = run(fresh(T0), { type: "scenario", name: "Quote in minutes" }, ctx(1)); assert.equal(d.ext.mail.inbox.filter(m => m.kind === "Draft created").length, 1)
+})
