@@ -346,8 +346,8 @@ dialog::backdrop{background:rgba(0,0,0,.35);-webkit-backdrop-filter:blur(6px);ba
 @media(max-width:380px){.board .col{flex-basis:90%}}
 
 .rpage{display:flex;flex-direction:column}
-.rpage .c-car{order:1}.rpage .c-log{order:2}.rpage .c-sug{order:3}.rpage .c-req{order:4}.rpage .c-ship{order:5}.rpage .c-trk{order:6}
-.rpage[data-live="1"] .c-ship{order:1}.rpage[data-live="1"] .c-trk{order:2}.rpage[data-live="1"] .c-car{order:3}.rpage[data-live="1"] .c-log{order:4}.rpage[data-live="1"] .c-sug{order:5}.rpage[data-live="1"] .c-req{order:6}
+.rpage .c-car{order:1}.rpage .c-log{order:2}.rpage .c-quote{order:2}.rpage .c-sug{order:3}.rpage .c-req{order:4}.rpage .c-ship{order:5}.rpage .c-trk{order:6}
+.rpage[data-live="1"] .c-ship{order:1}.rpage[data-live="1"] .c-trk{order:2}.rpage[data-live="1"] .c-car{order:3}.rpage[data-live="1"] .c-log{order:4}.rpage[data-live="1"] .c-quote{order:4}.rpage[data-live="1"] .c-sug{order:5}.rpage[data-live="1"] .c-req{order:6}
 .menu>summary{border:0;background:var(--fill);color:var(--brand);border-radius:99px;min-height:38px;min-width:44px}
 .menu>summary:hover{background:color-mix(in srgb,var(--brand) 14%,var(--fill))}
 .cmenu>summary{background:transparent;color:var(--mute);min-height:28px;min-width:28px}

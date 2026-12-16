@@ -764,7 +764,7 @@ function reqCarriers(rid) {
     const o = (by[i.carrier_id] ||= { carrier_id: i.carrier_id, last: i, n: 0, rate: null, cur: null });
     o.n++;
     if (String(i.interaction_date || "") >= String(o.last.interaction_date || "")) o.last = i;
-    if (i.quote_amount != null && (o.rate == null || Number(i.quote_amount) < o.rate)) { o.rate = Number(i.quote_amount); o.cur = i.currency; }
+    if (i.quote_amount != null && (o.rate == null || Number(i.quote_amount) < o.rate)) { o.rate = Number(i.quote_amount); o.cur = i.currency; o.tax = i.quote_tax; o.until = i.quote_valid_until; }
   }
   return Object.values(by).sort((a, b) => (a.rate == null) - (b.rate == null) || a.rate - b.rate || String(b.last.interaction_date).localeCompare(String(a.last.interaction_date)));
 }
@@ -789,6 +789,7 @@ async function moveReq(id, status, beforeId) {
   ids.splice(at, 0, id);
   const statusChanged = q.status !== status;
   if (!statusChanged && ids.join() === orig.join()) return;
+  if (statusChanged && ["Booked", "In transit"].includes(status) && !(await bookGuard(q))) return viewRequests();
   const extra = statusChanged ? { Quoted: { quote_sent_date: today() }, "In transit": { picked_up_date: today() }, Delivered: { delivered_date: today() } }[status] || {} : {};
   const jobs = [];
   ids.forEach((rid, k) => {
@@ -823,6 +824,7 @@ async function assignReq(id, owner) {
 }
 async function closeReqs(ids, status) {
   if (!ids.length) return;
+  if (["Booked", "In transit"].includes(status)) { for (const rid of ids) { if (!(await bookGuard(S.requests.find((x) => x.request_id === rid)))) return; } }
   const extra = { Quoted: { quote_sent_date: today() }, "In transit": { picked_up_date: today() }, Delivered: { delivered_date: today() } }[status] || {};
   const { error } = await sb.from("load_request").update({ status, sort_order: null, ...extra }).in("request_id", ids);
   if (error) return toast(error.message, true);
@@ -901,6 +903,29 @@ function viewRequests() {
   $$("tr.clickable").forEach((tr) => (tr.onclick = (e) => { if (e.target.closest("a,input")) return; location.hash = "#/request/" + tr.dataset.id; }));
 }
 
+// Quote helper: sell = buy / (1 - margin), rounded up to $25. Margin is Len's call, so it starts empty.
+function quoteCard(q, best) {
+  const warn = [];
+  if (best) {
+    if (!best.cur || best.cur === "Unknown") warn.push("The rate has no currency.");
+    if (!best.tax || best.tax === "Unknown") warn.push("It is not recorded whether the rate includes tax.");
+    if (best.until && best.until < today()) warn.push("This quote has expired. Reconfirm before using it.");
+  }
+  const note = { Low: "Budget estimate. No truck reserved.", Normal: "Conditional on documents or payment. Not authority to dispatch." }[q.priority] || "";
+  return `<div class="card c-quote"><h2>Quote helper</h2><div class="small mute" style="margin-bottom:8px">${best ? "Starts from the lowest rate logged on this request." : "No rate logged yet. Enter the carrier's buy price."} Margin is your call, so it starts empty.</div>
+    <div class="grid"><div><label for="qh_buy">Carrier buy</label><input id="qh_buy" type="number" step="any" value="${best ? esc(best.rate) : ""}"></div>
+    <div><label for="qh_cur">Currency</label><select id="qh_cur">${["CAD", "USD", "Unknown"].map((c) => `<option ${((best && best.cur) || q.currency) === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+    <div><label for="qh_m">Margin on sell (%)</label><input id="qh_m" type="number" step="any" min="0" max="99" placeholder="e.g. 10"></div></div>
+    <div id="qh_out" class="small" style="margin-top:8px"></div>${warn.length ? `<ul class="small stale" style="margin:8px 0 0 18px">${warn.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+    <div class="row" style="margin-top:8px"><button type="button" id="qh_use" disabled>Use as price quoted</button><button type="button" id="qh_copy" disabled>Copy quote text</button></div>
+    <input type="hidden" id="qh_note" value="${esc(note)}"></div>`;
+}
+// Andrew only releases 1/3 loads. Booking a Normal or Low priority request needs a deliberate yes.
+async function bookGuard(q) {
+  if (!q || !["Low", "Normal"].includes(q.priority)) return true;
+  const code = q.priority === "Low" ? "3/3 (quote request only)" : "2/3 (documents or payment pending)";
+  return confirmDlg(`${q.request_id} is ${code}. Andrew has not released it for dispatch. Move it forward anyway?`, "Move anyway");
+}
 async function viewRequest(id) {
   const isNew = !id;
   const q = isNew ? { request_id: "", status: "Open", priority: "Normal", owner: "Unassigned", ramps_required: "Unknown", currency: "Unknown", posted: false, received_date: today(), customer: "" } : S.requests.find((x) => x.request_id === id);
@@ -923,7 +948,7 @@ async function viewRequest(id) {
   shell("requests", `<p><a href="#/requests">&larr; Requests</a></p>
     <h1 style="margin:0 0 4px">${isNew ? "New request" : esc(reqTitle(q))}</h1>${isNew ? "" : `<div class="small mute" style="margin-bottom:14px">${esc(q.request_id)} &middot; ${esc(REQ_LABEL[q.status])} &middot; ${esc(q.owner)} &middot; ${cs.length} carrier${cs.length === 1 ? "" : "s"} contacted${best ? ` &middot; best rate ${esc(money(best.rate, best.cur))}` : ""}${margin != null ? ` &middot; margin ${esc(money(margin, q.currency))}` : ""}</div>${reqStepper(q)}`}
     <div class="rpage" data-live="${["Booked", "In transit", "Delivered"].includes(q.status) ? 1 : 0}">
-    ${isNew ? "" : `<div class="card c-car"><h2>Carriers contacted</h2>${cs.length ? `<table><thead><tr><th>Carrier</th><th>Last contact</th><th>Outcome</th><th>Rate</th><th>Ramps</th></tr></thead><tbody>${cs.map((x) => { const c = S.carriers.find((k) => k.carrier_id === x.carrier_id); return `<tr><td><a href="#/carrier/${esc(x.carrier_id)}"><b>${esc(carrierName(x.carrier_id))}</b></a>${x.n > 1 ? `<div class="small mute">${x.n} contacts</div>` : ""}</td><td class="small">${esc(fmtD(x.last.interaction_date))}<div class="mute">${esc(x.last.channel)}, ${esc(x.last.logged_by || "")}</div></td><td class="small">${esc(x.last.outcome || "")}</td><td>${x.rate != null ? `<b>${esc(money(x.rate, x.cur))}</b>` : '<span class="mute">-</span>'}</td><td>${tierBadge(c && c.best_tier)}</td></tr>`; }).join("")}</tbody></table>` : '<div class="small mute">No one contacted yet.</div>'}</div>
+    ${isNew ? "" : `<div class="card c-car"><h2>Carriers contacted</h2>${cs.length ? `<table><thead><tr><th>Carrier</th><th>Last contact</th><th>Outcome</th><th>Rate</th><th>Ramps</th></tr></thead><tbody>${cs.map((x) => { const c = S.carriers.find((k) => k.carrier_id === x.carrier_id); return `<tr><td><a href="#/carrier/${esc(x.carrier_id)}"><b>${esc(carrierName(x.carrier_id))}</b></a>${x.n > 1 ? `<div class="small mute">${x.n} contacts</div>` : ""}</td><td class="small">${esc(fmtD(x.last.interaction_date))}<div class="mute">${esc(x.last.channel)}, ${esc(x.last.logged_by || "")}</div></td><td class="small">${esc(x.last.outcome || "")}</td><td>${x.rate != null ? `<b>${esc(money(x.rate, x.cur))}</b>${x.tax && x.tax !== "Unknown" ? `<div class="small mute">tax ${x.tax === "Included" ? "incl." : "extra"}</div>` : ""}${x.until ? `<div class="small ${x.until < today() ? "stale" : "mute"}">${x.until < today() ? "expired " : "valid to "}${esc(fmtShort(x.until))}</div>` : ""}` : '<span class="mute">-</span>'}</td><td>${tierBadge(c && c.best_tier)}</td></tr>`; }).join("")}</tbody></table>` : '<div class="small mute">No one contacted yet.</div>'}</div>
     <div class="card c-log"><h2>Log a contact</h2><div class="small mute" style="margin-bottom:8px">Add a call, email or rate for this request. Calls pasted on the Call notes page can also be attached here.</div><div class="grid">
       <div><label for="l_c">Carrier</label><input type="text" id="l_c" list="cpl" placeholder="Search a carrier"></div>
       <div><label for="l_ch">How</label><select id="l_ch"><option>Phone</option><option>Email</option><option>Load board</option><option>Text</option></select></div>
@@ -931,9 +956,12 @@ async function viewRequest(id) {
       <div><label for="l_who">Logged by</label><select id="l_who">${["John", "Leonard"].map((o) => `<option ${q.owner === o ? "selected" : ""}>${o}</option>`).join("")}</select></div>
       <div><label for="l_out">Outcome</label><input type="text" id="l_out" placeholder="Quote received, no capacity, waiting..."></div>
       <div><label for="l_amt">Rate</label><input id="l_amt" type="number" step="any"></div>
-      <div><label for="l_cur">Currency</label><select id="l_cur"><option>CAD</option><option>USD</option><option>Unknown</option></select></div></div>
+      <div><label for="l_cur">Currency</label><select id="l_cur"><option>CAD</option><option>USD</option><option>Unknown</option></select></div>
+      <div><label for="l_tax">Tax on that rate</label><select id="l_tax"><option>Unknown</option><option>Included</option><option>Excluded</option></select></div>
+      <div><label for="l_until">Quote valid until</label><input id="l_until" type="date"></div></div>
       <label for="l_n" style="margin-top:8px">Notes</label><textarea id="l_n" rows="2"></textarea>
       <div class="row" style="margin-top:8px"><button class="primary" id="l_go">Log contact</button></div></div>
+    ${quoteCard(q, best)}
     <div class="card c-sug"><h2>Suggested carriers not yet contacted</h2><div class="small mute" style="margin-bottom:8px">Qualified carriers whose service area covers the pickup or delivery ${esc([q.origin_region, q.dest_region].filter(Boolean).join(" / ") || "region")}. Guessed coverage ranks lower.</div>
       ${sugg.length ? `<table><tbody>${sugg.map(({ c, o, d }) => `<tr><td><a href="#/carrier/${esc(c.carrier_id)}"><b>${esc(c.legal_name)}</b></a><div class="small mute">${esc([c.base_city, c.base_region].filter(Boolean).join(", "))}</div></td><td>${tierBadge(c.best_tier)}</td><td class="small">${o ? "pickup " : ""}${d ? "delivery" : ""}</td><td class="small">${(() => { const k = primaryContact(c.carrier_id); return k ? [k.phone, k.email].filter(Boolean).map(esc).join("<br>") : '<span class="mute">no contact</span>'; })()}</td></tr>`).join("")}</tbody></table>` : '<div class="small mute">No matches. Set service areas on carriers to improve this.</div>'}</div>`}
     ${isNew ? "" : `<details class="card c-ship" ${["Booked", "In transit", "Delivered"].includes(q.status) || ["pickup_date", "pickup_contact", "pickup_phone", "delivery_date_est", "delivery_contact", "delivery_phone", "driver_name", "driver_phone", "truck_ref", "bol_ref", "border_ref"].some((k) => q[k]) ? "open" : ""}><summary><h2 style="display:inline">Shipment details</h2> <span class="small mute">pickup, delivery, driver, border</span></summary><div class="grid" style="margin-top:10px">
@@ -967,6 +995,7 @@ async function viewRequest(id) {
     const row = { customer: val("customer"), external_ref: val("external_ref"), origin_city: val("origin_city"), origin_region: val("origin_region"), dest_city: val("dest_city"), dest_region: val("dest_region"), equipment_description: val("equipment_description"), dimensions: val("dimensions"), ramps_required: val("ramps_required"), ready_date: val("ready_date"), status: val("status"), priority: val("priority"), owner: val("owner"), received_date: val("received_date"), customer_sell: val("customer_sell"), currency: val("currency"), quote_sent_date: val("quote_sent_date"), booked_carrier_id: bm ? bm[1] : null, carrier_buy: val("carrier_buy"), posted: $("#r_posted").checked, notes: val("notes") };
     if (!row.customer && !row.equipment_description && !row.dest_city) return toast("Add at least a customer, machine or delivery city", true);
     if (row.status === "Quoted" && !row.quote_sent_date) row.quote_sent_date = today();
+    if (!isNew && row.status !== q.status && ["Booked", "In transit"].includes(row.status) && !(await bookGuard({ ...q, priority: row.priority }))) return;
     if (!isNew && (row.priority !== q.priority || row.status !== q.status)) row.sort_order = null;
     $("#r_save").disabled = true;
     const rid = isNew ? nextId("R", 4, S.requests.map((x) => x.request_id)) : q.request_id;
@@ -1001,6 +1030,24 @@ async function viewRequest(id) {
     if (error) return toast(error.message, true);
     await loadAll(["requests"]); toast("Deleted"); location.hash = "#/requests";
   };
+  const qhCalc = () => {
+    const buy = parseFloat($("#qh_buy").value), m = parseFloat($("#qh_m").value), out = $("#qh_out");
+    $("#qh_use").disabled = $("#qh_copy").disabled = true;
+    if (!(buy > 0) || !(m >= 0 && m < 100)) { out.textContent = ""; return null; }
+    const sell = Math.ceil(buy / (1 - m / 100) / 25) * 25, cur = $("#qh_cur").value;
+    out.innerHTML = `Sell <b>${esc(money(sell, cur))}</b> &middot; gross profit ${esc(money(sell - buy, cur))} &middot; ${((sell - buy) / sell * 100).toFixed(1)}% of sell`;
+    $("#qh_use").disabled = $("#qh_copy").disabled = false;
+    return { sell, cur };
+  };
+  ["#qh_buy", "#qh_m", "#qh_cur"].forEach((k) => ($(k).oninput = qhCalc));
+  $("#qh_use").onclick = () => { const r = qhCalc(); if (!r) return; $("#r_customer_sell").value = r.sell; $("#r_currency").value = r.cur; $("#r_customer_sell").scrollIntoView({ block: "center" }); toast("Filled in the price. Press Save on Request details to keep it."); };
+  $("#qh_copy").onclick = async () => {
+    const r = qhCalc(); if (!r) return;
+    const lane = [[q.origin_city, q.origin_region].filter(Boolean).join(" "), [q.dest_city, q.dest_region].filter(Boolean).join(" ")].filter(Boolean).join(" to ");
+    const tax = best && best.tax === "Included" ? " Taxes included." : best && best.tax === "Excluded" ? " Plus applicable taxes." : "";
+    const lines = [`${q.request_id}${q.external_ref ? " (" + q.external_ref + ")" : ""}: ${[q.equipment_description, lane].filter(Boolean).join(", ")}`, `Price: ${money(r.sell, r.cur)}${tax}`, q.dimensions ? `Dimensions used: ${q.dimensions}` : "", best && best.until ? `Valid until ${fmtD(best.until)}.` : "", $("#qh_note").value].filter(Boolean);
+    try { await navigator.clipboard.writeText(lines.join("\n")); toast("Quote text copied"); } catch (e) { toast("Could not copy. Select the text yourself.", true); }
+  };
   $("#l_go").onclick = async () => {
     const m = String($("#l_c").value).match(/\[(C\d+)\]\s*$/);
     if (!m) return toast("Pick a carrier from the list", true);
@@ -1010,7 +1057,7 @@ async function viewRequest(id) {
     if (e0) { $("#l_go").disabled = false; return toast(e0.message, true); }
     const iid = nextId("I", 5, (last || []).map((x) => x.interaction_id));
     const prim = primaryContact(m[1]);
-    const { error } = await sb.from("interaction").insert({ interaction_id: iid, carrier_id: m[1], interaction_date: today(), contact_id: prim ? prim.contact_id : null, request_id: q.request_id, channel: $("#l_ch").value, direction: $("#l_dir").value, outcome: $("#l_out").value.trim() || null, quote_amount: amt === "" ? null : amt, currency: amt === "" ? "Unknown" : $("#l_cur").value, logged_by: $("#l_who").value, notes: $("#l_n").value.trim() || null });
+    const { error } = await sb.from("interaction").insert({ interaction_id: iid, carrier_id: m[1], interaction_date: today(), contact_id: prim ? prim.contact_id : null, request_id: q.request_id, channel: $("#l_ch").value, direction: $("#l_dir").value, outcome: $("#l_out").value.trim() || null, quote_amount: amt === "" ? null : amt, currency: amt === "" ? "Unknown" : $("#l_cur").value, quote_tax: amt === "" ? null : $("#l_tax").value, quote_valid_until: amt === "" ? null : ($("#l_until").value || null), logged_by: $("#l_who").value, notes: $("#l_n").value.trim() || null });
     if (error) { $("#l_go").disabled = false; return toast(error.message, true); }
     await loadAll(["requests"]); toast("Contact logged"); viewRequest(q.request_id);
   };

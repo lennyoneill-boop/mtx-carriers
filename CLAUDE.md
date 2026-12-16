@@ -21,7 +21,7 @@ Read this first. It is the working context for any new session on this repo.
 - Tables: carrier, contact, trailer, evidence, interaction, service_area, region, load_request, load_update. View `v_carrier_status` gives status, best_tier and qualified.
 - IDs are text with a prefix: C#### carrier, K##### contact, T#### trailer, E##### evidence, I##### interaction, R#### request, U##### load_update. Take the next number from `max(id)`. Check the live database for the latest, since this file goes stale.
 - Evidence ladder (best tier 4 or lower = qualified):
-  - Tier 1: rate confirmation. Claim "Step deck with ramps".
+  - Tier 1: "Confirmed on completed move" (a rate confirmation naming step deck and ramps). Claim "Step deck with ramps".
   - Tier 2: dispatcher-confirmed ramps by phone or in writing. Claim "Step deck with ramps".
   - Tier 3: published spec.
   - Tier 4: "Step deck (ramps unknown)".
@@ -50,14 +50,17 @@ Read this first. It is the working context for any new session on this repo.
 ## Where things stand
 Built: carrier search, carrier page, add carrier with SAFER lookup, Call notes page, and the Requests workspace (board and list views, five stages, priority and owner, shipment details, tracking log, drag between stages and reorder within a column). Apple-style design.
 
-Email automation (Dec 2026): Andrew's requests reach `requests@lyonlifts.shipmtx.com` (Resend) and the edge function `inbound-email` creates the card (priority from his 1/3, 2/3, 3/3 code), looks up spec-sheet dimensions, picks carriers with `suggest_carriers`, and emails Leonard and John a summary with a carrier note that carries Lyon's terms. Assigning a card (owner circle on the board, or the owner field) calls `notify-assignment`, which emails the customer contact in `app_setting` (for now lennyoneill@gmail.com) and logs it in the tracking log. Function sources are in `supabase/functions/`; deploy them to Supabase after editing. Settings, codes and terms live in `app_setting`; allowed senders in `inbound_allowed_sender`; every received email in `inbound_email`.
+Email automation (Dec 2026): Andrew's requests reach `requests@lyonlifts.shipmtx.com` (Resend) and the edge function `inbound-email` creates the card (priority from his 1/3, 2/3, 3/3 code), looks up spec-sheet dimensions, picks carriers with `suggest_carriers`, and emails Leonard and John a summary with a carrier note that carries Lyon's terms. Assigning a card (owner circle on the board, or the owner field) calls `notify-assignment`, which emails the customer contact in `app_setting` (for now lennyoneill@gmail.com) and logs it in the tracking log. Function sources are in `supabase/functions/` (inbound-email, notify-assignment, parse-call-notes, safer-lookup; settings in `supabase/config.toml`); deploy them to Supabase after editing. `db/suggest_carriers.sql` holds the live `suggest_carriers` function. The `inbound-email` copy in the repo was not re-compared with the deployed v8. Settings, codes and terms live in `app_setting`; allowed senders in `inbound_allowed_sender`; every received email in `inbound_email`.
 
 Open items:
 - Call notes needs the `ANTHROPIC_API_KEY` Supabase secret.
 - Temporary passwords must be changed. John should confirm his sign-in.
-- Consider removing `import_csv/` and `db/` from the public repo root.
-- Contacts C0521 and C0523 have phone_type 'Office' (should be 'Office / main').
+- Make the repo private or remove `import_csv/` and `db/` from it. They may hold business contact data, and it stays in git history.
 - Some older Outlook-derived requests have truncated destinations.
 - Dark-mode primary-button contrast and the phone list view are unchecked.
+
+Request page additions (Dec 16 2026): offers carry `interaction.quote_tax` (Included, Excluded, Unknown) and `quote_valid_until`; a Quote helper card turns the best logged rate into a sell price (sell = buy / (1 - margin), rounded up to 25, margin is typed by Len and never defaulted) and copies the quote text for Andrew; moving a Normal (2/3) or Low (3/3) request to Booked or In transit asks for confirmation first.
+
+Live counts (Dec 16 2026): 655 carriers, 318 qualified, 247 in the send pool, 795 contacts, 49 requests. Check the live database, since this goes stale.
 
 Roadmap: see `ROADMAP.md`. The longer design spec is the Claude Doc "Carrier Database UI: v1 Spec".

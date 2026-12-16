@@ -402,3 +402,10 @@ CREATE TRIGGER audit_app_setting AFTER INSERT OR UPDATE OR DELETE ON app_setting
 -- suggest_carriers(origin, dest, ramps, per_group): ranked carriers in three groups
 -- ('lane', 'pickup', 'delivery'), used by the new-request email. Full definition is in the
 -- Supabase migration "suggest_carriers_groups".
+
+-- Quote terms on an interaction (migration interaction_quote_terms, 2026-12-16)
+ALTER TABLE interaction
+  ADD COLUMN IF NOT EXISTS quote_tax text CHECK (quote_tax IN ('Included','Excluded','Unknown')),
+  ADD COLUMN IF NOT EXISTS quote_valid_until date;
+
+-- suggest_carriers(): see db/suggest_carriers.sql (copied from the live function, checked by md5).

@@ -1,0 +1,15 @@
+# Function settings as deployed on project wtuxvechmlwhsnlzopse.
+# No secrets here. Secrets (RESEND_API_KEY, RESEND_WEBHOOK_SECRET, ANTHROPIC_API_KEY) are Supabase function secrets.
+project_id = "wtuxvechmlwhsnlzopse"
+
+[functions.inbound-email]
+verify_jwt = false   # called by Resend's webhook; authenticated by svix signature instead
+
+[functions.notify-assignment]
+verify_jwt = true
+
+[functions.parse-call-notes]
+verify_jwt = true
+
+[functions.safer-lookup]
+verify_jwt = true
