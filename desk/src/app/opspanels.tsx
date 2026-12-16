@@ -4,7 +4,7 @@ import { ref, names, lane } from "../lib/desk"
 import type { Desk, Load } from "../lib/desk"
 import { scenarios } from "../lib/scenarios"
 import { guard, revOf } from "../lib/book"
-import { leakAudit, SENDERS } from "../lib/ops"
+import { leakAudit, SENDERS, previews } from "../lib/ops"
 import { fmtTime, ago, until } from "../lib/time"
 
 type Send = (cmd: any, msg?: string) => Promise<boolean>
@@ -145,4 +145,47 @@ export function Notices({ d, now, who, send, open }: { d: Desk; now: number; who
     {!tasks.length && !mine.length && <small>No tasks or notifications for you.</small>}
     {!!mine.some(n => !n.read) && <button className="text" onClick={() => send({ type: "notice.read" }, "")}>Mark all read</button>}
   </>
+}
+
+/* ---------------- Quote history and plan compare ---------------- */
+const money = (n: number) => n.toLocaleString("en-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 })
+export function RevisionPanel({ l, d, now }: { l: Load; d: Desk; now: number }) {
+  const x = d.ext!, qs = x.quotes?.[l.id] || [], revs = x.revisions.filter(r => r.request === l.id)
+  const [a, setA] = useState(0), [b, setB] = useState(Math.max(0, revs.length - 1))
+  const A = revs[a]?.snap, B = revs[b]?.snap
+  const row = (k: string, f: (s: any) => string) => { const u = A ? f(A) : "", v = B ? f(B) : ""; return { k, u, v, diff: u !== v } }
+  const rows = A && B ? [row("Priority", s => s.code), row("Cross-border", s => s.border ? "Yes" : "No"), row("Route", s => s.stops.join(" → ")), row("Units", s => s.units.map((u: any) => u.model + (u.size ? " " + u.size.length + " in" : " (length unknown)")).join(" + ")), row("Weight (lb)", s => s.units.map((u: any) => u.weight || "—").join(" + ")), row("Trailer", s => s.layout ? s.layout.profile + " · " + s.layout.usable + " in usable" : "Not set"), row("Legs", s => s.legs || "Single truck")] : []
+  return <div className="card padded">
+    <div className="between"><h3>Quote history · {qs.length}</h3><small>Every quote is kept</small></div>
+    {!qs.length && <small>No quote recorded yet.</small>}
+    {qs.map(q => <div className="row static" key={q.n}><span><strong>Quote {q.n} · {money(q.sell)} CAD</strong><small>Buy {money(q.buy)} + extras {money(q.fees)} · {q.method === "Margin %" ? q.target + "% margin" : money(q.target) + " GP"} · {d.carriers.find(c => c.id === q.carrier)?.name || "carrier"} · plan revision {q.plan} · {ago(q.t, now)} · {q.basis}</small></span>
+      <b className={"pill " + (q.state === "Current" ? "Delivered" : q.state === "Expired" ? "Failed" : "")}>{q.state === "Expired" ? "Expired: plan changed" : q.state}</b></div>)}
+    {revs.length > 1 && <>
+      <h3>Compare plan revisions</h3>
+      <div className="two"><label className="field">From<select value={a} onChange={e => setA(+e.target.value)}>{revs.map((r, i) => <option key={i} value={i}>Rev {r.rev} · {r.summary.slice(0, 40)}</option>)}</select></label>
+        <label className="field">To<select value={b} onChange={e => setB(+e.target.value)}>{revs.map((r, i) => <option key={i} value={i}>Rev {r.rev} · {r.summary.slice(0, 40)}</option>)}</select></label></div>
+      <table className="cmp"><thead><tr><th></th><th>Rev {revs[a]?.rev}</th><th>Rev {revs[b]?.rev}</th></tr></thead><tbody>{rows.map(r => <tr key={r.k} className={r.diff ? "diff" : ""}><th>{r.k}</th><td>{r.u}</td><td>{r.v}</td></tr>)}</tbody></table>
+      <small>Changed rows are highlighted. Revisions are never edited after they are saved.</small></>}
+  </div>
+}
+
+/* ---------------- People and previews (Overview tab) ---------------- */
+export function PeoplePreviews({ l, d, now, send }: { l: Load; d: Desk; now: number; send: Send }) {
+  const x = d.ext!, pe = x.people?.[l.id] || { backup: 0, client: "", andrew: "andrew@lyon-sample.invalid", lyonRep: "" }
+  const [client, setClient] = useState(pe.client), [rep, setRep] = useState(pe.lyonRep), [k, setK] = useState(0)
+  const P = previews(d, l, now), keys = Object.keys(P), cur = P[keys[Math.min(k, keys.length - 1)]]
+  return <div className="card padded">
+    <h3>People on this request</h3>
+    <div className="two">
+      <label className="field">Owner<input value={l.owner ? names[l.owner] : "Unassigned"} readOnly /></label>
+      <label className="field">Backup<select value={pe.backup} onChange={e => send({ type: "people", id: l.id, backup: +e.target.value }, "auto")}><option value={0}>None</option>{[1, 2].filter(n => n !== l.owner).map(n => <option key={n} value={n}>{names[n]}</option>)}</select></label>
+      <label className="field">Lyon logistics (Andrew)<input value={pe.andrew} readOnly /></label>
+      <label className="field">Lyon sales rep<input value={rep} placeholder="Name" onChange={e => setRep(e.target.value)} onBlur={() => rep !== pe.lyonRep && send({ type: "people", id: l.id, lyonRep: rep }, "auto")} /></label>
+      <label className="field">Client contact<input value={client} placeholder="name@client-sample.invalid" onChange={e => setClient(e.target.value)} onBlur={() => client !== pe.client && send({ type: "people", id: l.id, client }, "auto")} /></label>
+    </div>
+    <small>Andrew, the requester and the client contact are separate people. Only sample addresses are accepted in this build.</small>
+    <h3>What each person would receive</h3>
+    <div className="seg wrapseg">{keys.map((n, i) => <button key={n} className={i === k ? "on" : ""} onClick={() => setK(i)}>{n}</button>)}</div>
+    <div className="mailprev"><div><small>To</small> {cur.to}</div><div><small>Subject</small> {cur.subject}</div><pre>{cur.body}</pre><small>{cur.note}</small></div>
+  </div>
 }

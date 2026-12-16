@@ -87,7 +87,7 @@ import Dialler from "./dialler"
 import { CarrierCapabilities, Matches, OfferedTruck, EvidenceBadge, Legs } from "./carrierpanels"
 import { PerformanceDrill } from "./perfpanel"
 import { FilesRegistry, PhoneTask, Obligations, DocumentsWorklist } from "./docspanels"
-import { ReviewControls, Automation, BookingPanel, CarrierMessages, Notices } from "./opspanels"
+import { ReviewControls, Automation, BookingPanel, RevisionPanel, PeoplePreviews, CarrierMessages, Notices } from "./opspanels"
 import { Machine } from "./equipment"
 import {Thumb, Strip, CompactRig, MachineEditor, Library, PlanPreview, DetailEquipment, DeckTool, ServicePanel, IntegrationPanel,PairExample} from "./machines"
 import {norm} from "../lib/measure"
@@ -2096,6 +2096,7 @@ function Detail({
         </>
       )}
       {(detail===1||detail===2)&&<button className="eq-summary" onClick={()=>sd(4)}><Strip units={l.units}/><div className="grow"><strong>{l.units.map(u=>u.model).join(" + ")}</strong><small>Review equipment and deck</small></div><ChevronRight/></button>}
+      {detail === 0 && <PeoplePreviews l={l} d={d} now={now} send={change} />}
       {detail === 1 && (
         <>
           {early && <OfferForm {...{ l, d, change, now }} />}
@@ -2211,7 +2212,7 @@ function Detail({
           <Matches l={l} d={d} now={now} send={change} /><CarrierMessages l={l} d={d} now={now} send={change} />
         </>
       )}
-      {detail === 2 && <><Pricing {...{ l, d, now, change, sd }} /><BookingPanel l={l} d={d} now={now} send={change} /><OfferedTruck l={l} d={d} send={change} /></>}
+      {detail === 2 && <><Pricing {...{ l, d, now, change, sd }} /><BookingPanel l={l} d={d} now={now} send={change} /><RevisionPanel l={l} d={d} now={now} /><OfferedTruck l={l} d={d} send={change} /></>}
       {detail === 3 && (
         <>
           {active(l) && (

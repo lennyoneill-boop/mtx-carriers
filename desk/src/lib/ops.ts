@@ -30,12 +30,14 @@ export type Mail = { inbox: Inbound[]; seen: string[]; outbox: OutMsg[]; hold: n
 export type Task = { id: string; request: number; owner: number; kind: "Assignment" | "Check call" | "Documents"; text: string; due: number; state: "Open" | "Acknowledged" | "Escalated" | "Done"; created: number; escalatedTo?: number }
 export type Notice = { id: string; t: number; to: number; text: string; request?: number; read: boolean }
 export type Doc = { id: string; request: number; kind: string; unit?: number; stop?: number; leg?: string; versions: { v: number; name: string; t: number; by: number }[]; state: "Missing" | "Received" | "Under review" | "Approved" | "Rejected" | "Replaced" }
-export type Planned = { request: number; rev: number; t: number; by: number; summary: string; hash: string }
+export type Snap = { code: string; border: boolean; layout?: any; stops: string[]; units: { model: string; size?: any; weight: number; drop: number }[]; legs?: string }
+export type Planned = { request: number; rev: number; t: number; by: number; summary: string; hash: string; snap?: Snap }
+export type QuoteRev = { n: number; t: number; by: number; plan: number; carrier: number; buy: number; fees: number; method: string; target: number; sell: number; basis: string; state: "Current" | "Superseded" | "Expired" }
 export type CustomModel = { key: string; label: string; make: string; model: string; kind: string; base?: string; spec?: { lengthIn: number; widthIn: number; heightIn: number; weightLb: number; title: string; note: string }; by: number; t: number; corrections: { t: number; by: number; field: string; old: string; next: string; reason: string }[] }
 export type Ext = {
   seq: number; log: { n: number; t: number; actor: number; type: string; summary: string }[]
   dial: Dial; mail: Mail; tasks: Task[]; notices: Notice[]; docs: Doc[]; revisions: Planned[]
-  models?: Record<string, CustomModel>; legs?: Record<number, { from: string; to: string; units: number[]; note: string }[]>; scenario: string; feedback: string[]; arrivals?: Record<string, number>; reconciled?: Record<number, number>; schedule?: Record<number, number>; releases: Record<number, { by: number; t: number; rev: number }>; awards: Record<number, { t: number; rev: number }>; accepts: Record<number, { t: number; rev: number; carrier: number }>
+  models?: Record<string, CustomModel>; people?: Record<number, { backup: number; client: string; andrew: string; lyonRep: string }>; quotes?: Record<number, QuoteRev[]>; legs?: Record<number, { from: string; to: string; units: number[]; note: string }[]>; scenario: string; feedback: string[]; arrivals?: Record<string, number>; reconciled?: Record<number, number>; schedule?: Record<number, number>; releases: Record<number, { by: number; t: number; rev: number }>; awards: Record<number, { t: number; rev: number }>; accepts: Record<number, { t: number; rev: number; carrier: number }>
 }
 
 /* ---------------- synthetic contacts ---------------- */
@@ -218,7 +220,7 @@ export function tickExt(x: Ext, d: Desk, t: number) {
   for (const k of Object.keys(x.dial.reservations)) { const r = x.dial.reservations[+k]; if (r.until <= t) { delete x.dial.reservations[+k]
     for (const z of Object.values(x.dial.sessions)) if (z.current === +k && z.owner === r.by && ["reserved", "ringing"].includes(z.phase)) { z.current = undefined; z.phase = "ready"; z.status = "paused" } } }
   for (const tk of x.tasks) if (tk.state === "Open" && tk.due <= t) {
-    tk.state = "Escalated"; tk.escalatedTo = tk.owner === 1 ? 2 : 1
+    tk.state = "Escalated"; tk.escalatedTo = x.people?.[tk.request]?.backup || (tk.owner === 1 ? 2 : 1)
     x.notices.unshift({ id: "N" + (x.seq + x.notices.length + 1), t, to: tk.escalatedTo, request: tk.request, text: "Overdue: " + tk.text + " (not acknowledged by " + who(tk.owner) + ")", read: false })
   }
   for (const m of x.mail.outbox) if (m.state === "Queued" && t - m.t >= 1000) m.state = "Sent"
@@ -448,4 +450,39 @@ export function equipCmd(x: Ext, cmd: any, ctx: Ctx): string {
     return field + " corrected to " + v + " in"
   }
   throw Error("Unknown equipment command.")
+}
+
+
+/* ---------------- people on a request, and rendered previews ---------------- */
+const sink = (e: string) => !e || /^[^\s@]+@[^\s@]+\.(invalid|test|example)$/i.test(e)
+export function peopleCmd(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
+  const l = d.loads.find(l => l.id === cmd.id && active(l)); if (!l) throw Error("Select an active request.")
+  const p = (x.people ||= {}); const cur = p[l.id] || { backup: 0, client: "", andrew: "andrew@lyon-sample.invalid", lyonRep: "" }
+  const backup = cmd.backup === undefined ? cur.backup : Number(cmd.backup)
+  if (![0, 1, 2].includes(backup)) throw Error("Choose a backup.")
+  if (backup && backup === l.owner) throw Error("The backup must be a different person from the owner.")
+  const client = String(cmd.client ?? cur.client).trim().slice(0, 80), andrew = String(cmd.andrew ?? cur.andrew).trim().slice(0, 80), lyonRep = String(cmd.lyonRep ?? cur.lyonRep).trim().slice(0, 60)
+  if (!sink(client.includes("<") ? (client.match(/<([^>]+)>/)?.[1] || "") : client.includes("@") ? client : "") ) throw Error("This review build only accepts sample addresses ending in .invalid, .test or .example.")
+  if (!sink(andrew)) throw Error("This review build only accepts sample addresses ending in .invalid, .test or .example.")
+  p[l.id] = { backup, client, andrew, lyonRep }
+  l.events.unshift({ time: ctx.t, text: "People updated · backup " + (backup ? who(backup) : "none") + (client ? " · client contact " + client : "") }); return "People saved"
+}
+export type Preview = { to: string; subject: string; body: string; note: string }
+export function previews(d: Desk, l: Load, now: number): Record<string, Preview> {
+  const x = d.ext!, pe = x.people?.[l.id], q = l.quote, o = q && l.offers[q.offer - 1]
+  const sell = q ? Math.round(((q.method === "Margin %" ? (q.buy + q.fees) / (1 - q.target / 100) : q.buy + q.fees + q.target)) / 25 + 0.999999) * 25 : 0
+  const route = lane(l), units = l.units.map(u => u.model).join(" + ")
+  const terms = "Driver loads and unloads. Blind shipment: pickup, delivery and seller names must not reach the delivery site. BOL and stamped border documents required. Dispatch and driver call both sites before arrival."
+  const out: Record<string, Preview> = {}
+  out["Andrew · quote"] = { to: pe?.andrew || "andrew@lyon-sample.invalid", subject: ref(l.id) + " · quote · " + route, note: "Sent only after a person presses send. This preview does not send.",
+    body: q ? "Hi Andrew,\n\n" + ref(l.id) + " " + units + ", " + route + ".\nQuote: CAD " + sell.toLocaleString("en-CA") + ".\n" + (o ? "Valid for " + o.hours + " hours from " + new Date(o.time).toISOString().slice(0, 10) + ".\n" : "") + terms + "\n\nThanks,\nMatrix Transportation" : "No quote has been recorded yet. Record a quote on the Pricing tab and this message fills in."}
+  out["Andrew · assignment"] = { to: pe?.andrew || "andrew@lyon-sample.invalid", subject: ref(l.id) + " · " + (l.owner ? who(l.owner) : "unassigned") + " is handling this", note: "Goes to Lyon's logistics contact when someone is assigned.",
+    body: "Hi Andrew,\n\n" + (l.owner ? who(l.owner) : "Our desk") + " is handling " + ref(l.id) + " (" + route + ").\nYour contact is " + (l.service?.rep ? who(l.service.rep) : l.owner ? who(l.owner) : "to be confirmed") + (pe?.backup ? ", with " + who(pe.backup) + " as backup" : "") + "."}
+  out["Requester · introduction"] = { to: pe?.client || "(no client contact set)", subject: "Your equipment move " + ref(l.id), note: "Goes to the client contact, not to Andrew.",
+    body: "Hello" + (l.service?.requester ? " " + l.service.requester : "") + ",\n\nWe will handle the move of " + units + " from " + l.stops[0].city + " to " + l.stops.at(-1)!.city + ".\nWe will confirm pickup and delivery times once the carrier is booked."}
+  const c = d.carriers[0]
+  out["Carrier · quote request"] = { to: c?.email || "dispatch@example.invalid", subject: "Quote request " + ref(l.id) + " · " + route, note: "One private message per dispatcher. No other carrier is named.",
+    body: "Hello " + (c?.dispatcher || "dispatch") + ",\n\nWe need a rate on " + l.units.length + " unit(s) from " + l.stops[0].city + " to " + l.stops.at(-1)!.city + (l.border ? " (cross-border)" : "") + ".\n" + terms + "\nPlease reply with your rate, equipment and ramp details."}
+  if (l.border) out["Border broker · intake"] = { to: "broker@example.invalid", subject: ref(l.id) + " · customs intake", note: "Sample address. The real broker is not contacted.", body: "Planned crossing for " + route + ".\nSCAC, PARS and port of entry: " + ((x as any).border?.[l.id] ? (x as any).border[l.id].scac + " / " + (x as any).border[l.id].pars + " / " + (x as any).border[l.id].poe : "not yet recorded") + ".\nAttach: EPA tag, certificate of origin, commercial invoice, spec plate."}
+  return out
 }

@@ -6,12 +6,13 @@ import { who } from "./ops.ts"
 import type { Ext, Ctx } from "./ops.ts"
 
 export const planHash = (l: Load) => JSON.stringify([l.code, l.border, l.layout, l.stops, l.units.map(u => [u.model, u.size, u.weight, u.drop, u.dimensions])])
+export const snapOf = (l: Load, x?: Ext) => ({ code: l.code, border: l.border, layout: l.layout, stops: l.stops.map(s => s.city), units: l.units.map(u => ({ model: u.model, size: u.size, weight: u.weight, drop: u.drop })), legs: x?.legs?.[l.id]?.map(g => g.from + " → " + g.to).join(" | ") })
 export const revOf = (x: Ext, id: number) => x.revisions.filter(r => r.request === id).length || 1
 /** Record revision 1 lazily; record a new immutable revision whenever the plan content changed. */
 export function noteRevision(x: Ext, l: Load, ctx: Ctx, summary: string) {
   const h = planHash(l), mine = x.revisions.filter(r => r.request === l.id), last = mine[mine.length - 1]
   if (last && last.hash === h) return false
-  x.revisions.push({ request: l.id, rev: mine.length + 1, t: ctx.t, by: ctx.actor, summary, hash: h })
+  x.revisions.push({ request: l.id, rev: mine.length + 1, t: ctx.t, by: ctx.actor, summary, hash: h, snap: snapOf(l, x) })
   return !!last // true when this replaced an earlier revision (a material change)
 }
 export function retireApprovals(x: Ext, id: number) { delete x.releases[id]; delete x.awards[id]; delete x.accepts[id] }
@@ -80,7 +81,7 @@ export function planCmd(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
       const all = new Set(legs.flatMap(g => g.units)); if (l.units.some((_, i) => !all.has(i))) throw Error("Every unit needs a leg.")
       ;(x.legs ||= {})[l.id] = legs.map(g => ({ from: g.from.trim(), to: g.to.trim(), units: [...g.units], note: String(g.note || "").slice(0, 120) }))
       const n = Object.keys(x.releases).includes(String(l.id)) || x.awards[l.id] || x.accepts[l.id] ? 1 : 0
-      x.revisions.push({ request: l.id, rev: revOf(x, l.id) + 1, t: ctx.t, by: ctx.actor, summary: "Handoff legs: " + legs.map(g => g.from + " → " + g.to).join(", "), hash: planHash(l) + "legs" + JSON.stringify(legs) })
+      x.revisions.push({ request: l.id, rev: revOf(x, l.id) + 1, t: ctx.t, by: ctx.actor, summary: "Handoff legs: " + legs.map(g => g.from + " → " + g.to).join(", "), hash: planHash(l) + "legs" + JSON.stringify(legs), snap: snapOf(l, x) })
       retireApprovals(x, l.id); l.offers = n ? l.offers : l.offers
       l.events.unshift({ time: ctx.t, text: "Handoff legs saved (" + legs.length + ") · revision " + revOf(x, l.id) + (n ? " · release, award and acceptance retired" : "") }); return legs.length + " leg(s) saved"
     }

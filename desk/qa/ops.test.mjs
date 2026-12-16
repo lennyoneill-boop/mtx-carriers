@@ -186,3 +186,39 @@ test("G: proof on two units, the packet waits for both, replacement invalidates 
   assert.equal(d.loads.find(l => l.id === id).service.packet, false)
   d = run(d, { type: "photo", id, index: 0, state: "Submitted" }, ctx(1, 8.5)); d = run(d, { type: "photo", id, index: 0, state: "Retake" }, ctx(1, 9)); assert.equal(d.loads.find(l => l.id === id).service.photos[0], "Retake")
 })
+
+test("every quote is kept as a revision; a plan change expires the current one", () => {
+  let d = fresh(T0)
+  d = run(d, { type: "quote", id: 1049, quote: { offer: 1, buy: 3200, fees: 40, method: "Margin %", target: 10, basis: "A" } }, ctx(1, 1))
+  d = run(d, { type: "quote", id: 1049, quote: { offer: 2, buy: 3450, fees: 40, method: "Margin %", target: 10, basis: "B" } }, ctx(1, 2))
+  const q = d.ext.quotes[1049]; assert.equal(q.length, 2); assert.equal(q[0].state, "Current"); assert.equal(q[1].state, "Superseded"); assert.equal(q[1].sell, 3600)
+  const plan = structuredClone(d.loads.find(x => x.id === 1049)); plan.stops[1].city = "Regina, SK"
+  const { id, stage, created, offers, quote, done, events, service, ...p } = plan
+  d = run(d, { type: "save", id: 1049, plan: p }, ctx(1, 5)); assert.equal(d.ext.quotes[1049][0].state, "Expired")
+  assert.ok(d.ext.revisions.at(-1).snap.stops.includes("Regina, SK"))
+})
+
+import { previews } from "../src/lib/ops.ts"
+test("people: backup differs from owner, sample addresses only, escalation goes to the backup, previews render", () => {
+  let d = fresh(T0); const l = d.loads.find(l => !l.owner && l.stage === "Sourcing")
+  d = run(d, { type: "assign", id: l.id, owner: 1 }, ctx(1))
+  assert.throws(() => run(d, { type: "people", id: l.id, backup: 1 }, ctx(1)), /different/)
+  assert.throws(() => run(d, { type: "people", id: l.id, client: "real@gmail.com" }, ctx(1)), /sample/)
+  d = run(d, { type: "people", id: l.id, backup: 2, client: "buyer@client-sample.invalid" }, ctx(1, 1))
+  d = run(d, { type: "tick", ms: 3 * 3600000 }, ctx(1, 3 * 3600000)); assert.equal(d.ext.tasks.find(t => t.request === l.id).escalatedTo, 2)
+  const p = previews(d, d.loads.find(x => x.id === l.id), T0); assert.ok(p["Requester · introduction"].to.includes("client-sample")); assert.ok(!p["Carrier · quote request"].body.includes("Maple"))
+})
+
+import { zonedToUtc, tzName } from "../src/lib/time.ts"
+test("typed callback times respect the zone", () => {
+  assert.equal(new Date(zonedToUtc("2026-12-17T09:00", "ET")).toISOString(), "2026-12-17T14:00:00.000Z")
+  assert.equal(new Date(zonedToUtc("2026-12-17T09:00", "CT")).toISOString(), "2026-12-17T15:00:00.000Z")
+  assert.equal(new Date(zonedToUtc("2026-07-17T09:00", "ET")).toISOString(), "2026-07-17T13:00:00.000Z")
+  // Round trip in every zone, so the test does not depend on a particular tz database release.
+  for (const z of ["AT", "ET", "CT", "MT", "PT"]) for (const v of ["2026-12-17T09:00", "2026-07-17T16:30"]) {
+    const t = zonedToUtc(v, z), f = new Intl.DateTimeFormat("en-CA", { timeZone: tzName(z), hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(t)), o = {}
+    for (const p of f) o[p.type] = p.value
+    assert.equal(`${o.year}-${o.month}-${o.day}T${o.hour}:${o.minute}`, v)
+  }
+  assert.ok(Number.isNaN(zonedToUtc("tomorrow", "ET")))
+})

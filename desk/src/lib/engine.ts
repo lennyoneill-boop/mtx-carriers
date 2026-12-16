@@ -1,6 +1,6 @@
 // Engine: one entry point for every command. Delegates the original Freight Desk rules to apply()
 // and adds the simulated operations on top. Pure: (state, command, context) -> new state.
-import { apply, sample, active, ref, lane, stages } from "./desk.ts"
+import { apply, sample, active, ref, lane, stages, total } from "./desk.ts"
 import type { Desk } from "./desk.ts"
 import * as O from "./ops.ts"
 import * as B from "./book.ts"
@@ -20,7 +20,7 @@ export function fresh(t: number): Desk {
   return d
 }
 
-const OPS = /^(dial|mail|task|notice|doc|plan|scenario|feedback|clock|tick|review|carrier\.|equip\.)/
+const OPS = /^(dial|mail|task|notice|doc|plan|scenario|feedback|clock|tick|review|carrier\.|equip\.|people)/
 export function run(prev: Desk, cmd: any, ctx: Ctx): Desk {
   const type: string = cmd?.type
   if (typeof type !== "string") throw Error("Unknown command.")
@@ -46,10 +46,16 @@ export function run(prev: Desk, cmd: any, ctx: Ctx): Desk {
         if (before && !x.revisions.some(r => r.request === id)) B.noteRevision(x, before, ctx, "Initial plan")
         const changed = B.noteRevision(x, after, ctx, "Plan revised by " + O.who(ctx.actor))
         if (changed) { // a material change expires everything that depended on the old plan
-          const n = O.stopOutreach(x, id, "Plan revised"); B.retireApprovals(x, id)
+          const n = O.stopOutreach(x, id, "Plan revised"); B.retireApprovals(x, id); for (const r of x.quotes?.[id] || []) if (r.state === "Current") r.state = "Expired"
           after.events.unshift({ time: ctx.t, text: "Revision " + B.revOf(x, id) + " saved · release, award and acceptance retired" + (n ? " · " + n + " carrier message(s) stopped" : "") })
         }
       }
+    }
+    if (type === "quote") {
+      const l = d.loads.find(l => l.id === cmd.id)!; B.noteRevision(x, l, ctx, "Initial plan")
+      const list = ((x.quotes ||= {})[l.id] ||= []); for (const r of list) if (r.state === "Current") r.state = "Superseded"
+      const o = l.offers[l.quote!.offer - 1]
+      list.unshift({ n: list.length + 1, t: ctx.t, by: ctx.actor, plan: B.revOf(x, l.id), carrier: o?.carrier || 0, buy: l.quote!.buy, fees: l.quote!.fees, method: l.quote!.method, target: l.quote!.target, sell: total(l.quote!), basis: l.quote!.basis, state: "Current" })
     }
     if (type === "move" && cmd.to === "Lost") O.stopOutreach(x, cmd.id, "Request closed")
     summary = ((d.loads.find(l => l.id === cmd.id) && ref(cmd.id) + " ") || "") + type + (cmd.to ? " → " + cmd.to : "")
@@ -73,6 +79,8 @@ export function run(prev: Desk, cmd: any, ctx: Ctx): Desk {
     else { x.mail.hold = x.mail.hold.filter(i => i !== l.id); summary = "Hold released" }
   } else if (type.startsWith("task.") || type.startsWith("notice.")) {
     summary = O.taskCmd(x, cmd, ctx)
+  } else if (type === "people") {
+    summary = O.peopleCmd(x, cmd, ctx, d)
   } else if (type.startsWith("equip.")) {
     summary = O.equipCmd(x, cmd, ctx)
   } else if (type === "carrier.update") {

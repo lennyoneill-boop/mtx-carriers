@@ -4,7 +4,7 @@ import { ref, names } from "../lib/desk"
 import type { Desk, Command } from "../lib/desk"
 import { SCENARIOS, WRAP_OUTCOMES, proposals, queueFor, whyNot, inWindow, who as whoName, HOUR } from "../lib/ops"
 import type { Contact } from "../lib/ops"
-import { localLabel } from "../lib/time"
+import { localLabel, zonedToUtc, fmtTime } from "../lib/time"
 
 type Send = (cmd: any, msg?: string) => Promise<boolean>
 type Props = { d: Desk; now: number; actor: number; send: Send; quiet: (cmd: any) => Promise<void>; back: () => void }
@@ -16,7 +16,7 @@ export default function Dialler({ d, now, actor, send, quiet, back }: Props) {
   const other = dial.sessions[actor === 1 ? 2 : 1]
   const c = s?.current !== undefined ? dial.contacts.find(k => k.id === s.current) : undefined
   const [out, setOut] = useState("Spoke"), [note, setNote] = useState(""), [acc, setAcc] = useState<Record<string, boolean>>({})
-  const [cb, setCb] = useState(2), [saving, wait] = useState(false), [request, setRequest] = useState(0)
+  const [cbWhen, setCbWhen] = useState(""), [cbTz, setCbTz] = useState("ET"), [saving, wait] = useState(false), [request, setRequest] = useState(0)
   const phase = s?.phase || "ready", status = s?.status || "idle"
   const sendRef = useRef(quiet); sendRef.current = quiet
   // Timers only run while this view is open and visible. Leaving pauses the session.
@@ -27,7 +27,7 @@ export default function Dialler({ d, now, actor, send, quiet, back }: Props) {
   const live = useRef<any>(null); live.current = { status, phase }
   useEffect(() => () => { const v = live.current; if (v.status === "running" && ["ready", "reserved", "ringing", "saved"].includes(v.phase)) sendRef.current({ type: "dial.pause" }) }, [])
   useEffect(() => { if (phase === "wrap-up" && s?.sysOutcome) setOut(s.sysOutcome === "Failed" ? "Failed" : s.sysOutcome) ; if (phase === "connected") setOut("Spoke") }, [phase, c?.id, s?.sysOutcome])
-  useEffect(() => { setNote(""); setAcc({}) }, [c?.id])
+  useEffect(() => { setNote(""); setAcc({}); if (c) setCbTz(c.tz) }, [c?.id])
 
   const q = queueFor(dial, now, actor)
   const reasons: Record<string, number> = {}
@@ -35,8 +35,8 @@ export default function Dialler({ d, now, actor, send, quiet, back }: Props) {
   const props = c && out === "Spoke" ? proposals(note, c) : []
   const run = async (cmd: any, msg: string) => { wait(true); const ok = await send(cmd, msg); wait(false); return ok }
   const wrap = async (outcome = out) => {
-    const cbAt = now + [0, 1, 2, 4, 24, 72][cb] * HOUR
-    const ok = await run({ type: "dial.wrap", outcome, note, accept: props.filter(p => acc[p.field]).map(p => p.field), callbackAt: cbAt, callbackTz: c?.tz }, "auto")
+    const cbAt = outcome === "Callback" ? zonedToUtc(cbWhen, cbTz) : 0
+    const ok = await run({ type: "dial.wrap", outcome, note, accept: props.filter(p => acc[p.field]).map(p => p.field), callbackAt: cbAt, callbackTz: cbTz }, "auto")
     if (ok) { setNote(""); setAcc({}) }
   }
   const total = dial.contacts.length, done = s?.saved || 0
@@ -64,6 +64,7 @@ export default function Dialler({ d, now, actor, send, quiet, back }: Props) {
         <span className="sim-phase" aria-live="polite"><i className={phase === "connected" ? "green" : ""} />{status === "running" || inCall ? label[phase] : status === "idle" ? "Not started" : status[0].toUpperCase() + status.slice(1)}</span></div>
       <ol className="phases" aria-label="Call state">{PHASES.map(p => <li key={p} className={p === phase && status !== "idle" ? "on" : ""}>{label[p]}</li>)}</ol>
       {s?.lastResult && !c && <p role="status">{s.lastResult}</p>}
+      <Handset c={c} phase={phase} status={status} now={now} since={s?.phaseAt || now} sys={s?.sysOutcome} />
       {c ? <>
         <div><h2>{c.company}</h2><small>{c.name} · {c.phone} · {localLabel(now, c.tz)} local {inWindow(c, now) ? "" : "· outside hours"}</small></div>
         <div className="inset"><strong>Can you take a single lift as a partial?</strong>
@@ -89,14 +90,15 @@ export default function Dialler({ d, now, actor, send, quiet, back }: Props) {
         <label className="field">Outcome<select value={out} onChange={e => { setOut(e.target.value); setAcc({}) }}>{WRAP_OUTCOMES.map(v => <option key={v}>{v}</option>)}</select></label>
         <div className="between"><strong>Call notes</strong><button className="text" onClick={() => setNote("Has no ramps now. Takes partials. Runs this lane weekly. Confirm trailer and timing per load.")}>Use sample notes</button></div>
         <textarea value={note} maxLength={1000} aria-label="Call notes" placeholder="What did the dispatcher say?" onChange={e => { setNote(e.target.value); setAcc({}) }} />
-        {out === "Callback" && <label className="field">Call back<select value={cb} onChange={e => setCb(+e.target.value)}>
-          {["Now", "In 1 hour", "In 2 hours", "In 4 hours", "Tomorrow", "In 3 days"].map((v, i) => i ? <option key={v} value={i}>{v} · {localLabel(now + [0, 1, 2, 4, 24, 72][i] * HOUR, c.tz)}</option> : null)}</select></label>}
+        {out === "Callback" && <div className="two"><label className="field">Call back on<input type="datetime-local" value={cbWhen} onChange={e => setCbWhen(e.target.value)} /></label>
+          <label className="field">Time zone<select value={cbTz} onChange={e => setCbTz(e.target.value)}>{["AT", "ET", "CT", "MT", "PT"].map(z => <option key={z}>{z}</option>)}</select></label>
+          <small>{Number.isNaN(zonedToUtc(cbWhen, cbTz)) ? "Pick a date and time in the dispatcher's zone." : zonedToUtc(cbWhen, cbTz) <= now ? "That time has passed." : "Due " + fmtTime(zonedToUtc(cbWhen, cbTz)) + (cbTz === c.tz ? "" : " · " + localLabel(zonedToUtc(cbWhen, cbTz), c.tz) + " for them")}</small></div>}
         {out === "Spoke" && <div className="inset"><strong>Suggested profile changes</strong>
           {!props.length && <small>No ramp or partial statement found in the note. Nothing will change.</small>}
           {props.map(p => <div key={p.field} className="review"><span><b>{p.field === "partial" ? "Partials" : "Ramps"}</b> {p.old} → <b>{p.next}</b><small>Heard: “{p.phrase}”</small></span>
             <span className="seg"><button className={acc[p.field] === true ? "on" : ""} onClick={() => setAcc({ ...acc, [p.field]: true })}>Accept</button><button className={acc[p.field] !== true ? "on" : ""} onClick={() => setAcc({ ...acc, [p.field]: false })}>Reject</button></span></div>)}</div>}
         {out === "Do not contact" && <strong>Saving suppresses this carrier everywhere and pauses the session.</strong>}
-        <div className="sim-actions"><button className="primary" disabled={saving || (out === "Spoke" && !note.trim())} onClick={() => wrap()}><Check />{out === "Do not contact" ? "Suppress & pause" : s?.auto ? "Save & call next" : "Save call"}</button>
+        <div className="sim-actions"><button className="primary" disabled={saving || (out === "Spoke" && !note.trim()) || (out === "Callback" && !(zonedToUtc(cbWhen, cbTz) > now))} onClick={() => wrap()}><Check />{out === "Do not contact" ? "Suppress & pause" : s?.auto ? "Save & call next" : "Save call"}</button>
           <button className="btn" onClick={() => run({ type: "dial.pause" }, "auto")}><Pause />Pause</button>
           {phase === "connected" && out !== "Do not contact" && <button className="text" onClick={() => { setOut("Do not contact"); if (!note) setNote("Dispatcher asked not to be contacted.") }}>Do not contact</button>}</div></>}
       <label className="check"><input type="checkbox" checked={s?.auto ?? true} onChange={e => send({ type: "dial.auto", value: e.target.checked }, "")} />Reserve the next contact after saving</label>
@@ -105,4 +107,11 @@ export default function Dialler({ d, now, actor, send, quiet, back }: Props) {
       <small>No telephone connection. Only practice records change. A reload pauses the session and never starts a call.</small>
       <button className="text" onClick={back}>Back to queue</button>
     </section></div>
+}
+
+function Handset({ c, phase, status, now, since, sys }: { c?: Contact; phase: string; status: string; now: number; since: number; sys?: string }) {
+  const secs = Math.max(0, Math.floor((now - since) / 1000)), mm = String(Math.floor(secs / 60)).padStart(2, "0") + ":" + String(secs % 60).padStart(2, "0")
+  const screen = !c ? (status === "idle" ? "Ready" : status === "finished" ? "Queue finished" : "Paused") : phase === "reserved" ? "Ready to call" : phase === "ringing" ? "Calling…" : phase === "connected" ? "Connected " + mm : phase === "wrap-up" ? (sys || "Call ended") : "Saved"
+  return <div className="handset" aria-label="Simulated handset"><div className="hsScreen"><small>{c ? c.phone : "No contact"}</small><strong>{c ? c.name : "—"}</strong><span className={phase === "connected" ? "on" : phase === "ringing" ? "ring" : ""}>{screen}</span></div>
+    <div className="hsKeys">{["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"].map(k => <i key={k}>{k}</i>)}</div><small>Practice handset. It cannot place a real call.</small></div>
 }
