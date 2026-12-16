@@ -1,9 +1,0 @@
-{
-  "name": "mtx-desk-review",
-  "private": true,
-  "type": "module",
-  "description": "Review build of the MTX Freight Desk. Synthetic data, no network.",
-  "scripts": { "build": "node build.mjs", "test": "node --test qa/*.test.mjs" },
-  "dependencies": { "react": "19.2.8", "react-dom": "19.2.8", "react-icons": "*", "zod": "3.25.76" },
-  "devDependencies": { "esbuild": "*" }
-}
