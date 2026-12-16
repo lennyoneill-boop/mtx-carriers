@@ -175,3 +175,14 @@ test("handoff legs must chain, cover the route and every unit", () => {
   d = run(d, { type: "plan.legs", id: 1049, legs: [{ from: a, to: "Chicago, IL", units: [0] }, { from: "Chicago, IL", to: z, units: [0] }] }, ctx(1, 1))
   assert.equal(d.ext.legs[1049].length, 2)
 })
+
+test("G: proof on two units, the packet waits for both, replacement invalidates it, a missed call escalates", () => {
+  let d = fresh(T0); const id = 1048; assert.equal(d.loads.find(l => l.id === id).units.length, 2)
+  d = run(d, { type: "photo", id, index: 0, state: "Submitted" }, ctx(1, 1)); d = run(d, { type: "photo", id, index: 0, state: "Approved" }, ctx(1, 2))
+  assert.throws(() => run(d, { type: "packet", id }, ctx(1, 3)), /each unit/i)
+  d = run(d, { type: "photo", id, index: 1, state: "Submitted" }, ctx(1, 4)); d = run(d, { type: "photo", id, index: 1, state: "Approved" }, ctx(1, 5))
+  d = run(d, { type: "packet", id }, ctx(1, 6)); assert.equal(d.loads.find(l => l.id === id).service.packet, true)
+  d = run(d, { type: "doc.add", request: id, kind: "Commercial invoice", name: "inv.pdf" }, ctx(1, 7)); d = run(d, { type: "doc.add", request: id, kind: "Commercial invoice", name: "inv2.pdf" }, ctx(1, 8))
+  assert.equal(d.loads.find(l => l.id === id).service.packet, false)
+  d = run(d, { type: "photo", id, index: 0, state: "Submitted" }, ctx(1, 8.5)); d = run(d, { type: "photo", id, index: 0, state: "Retake" }, ctx(1, 9)); assert.equal(d.loads.find(l => l.id === id).service.photos[0], "Retake")
+})

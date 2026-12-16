@@ -38,3 +38,4 @@ ul.why li{display:flex;justify-content:space-between;gap:12px}
 .matchRow{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}.matchRow>span{flex:1}.matchRow small{display:block;color:var(--sub)}.matchRow .caution{color:#8a5a00}
 .card h4{margin:14px 0 4px;font-size:13px}
 button.stat{text-align:left;cursor:pointer;border:1px solid var(--line)}button.stat.on{border-color:var(--brand);background:var(--selected,#fff0ec)}button.stat small{display:block;color:var(--sub);font-weight:400}
+@media(max-width:520px){.sim .two{grid-template-columns:minmax(0,1fr)}}
