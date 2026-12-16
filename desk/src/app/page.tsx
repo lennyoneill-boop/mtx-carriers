@@ -84,6 +84,7 @@ import {
   completePlan,
 } from "../lib/desk"
 import Dialler from "./dialler"
+import { FilesRegistry, PhoneTask, Obligations, DocumentsWorklist } from "./docspanels"
 import { ReviewControls, Automation, BookingPanel, CarrierMessages, Notices } from "./opspanels"
 import { Machine } from "./equipment"
 import {Thumb, Strip, CompactRig, MachineEditor, Library, PlanPreview, DetailEquipment, DeckTool, ServicePanel, IntegrationPanel,PairExample} from "./machines"
@@ -991,45 +992,7 @@ export default function App() {
               )}
             </div>
           )}
-          {view === 3 && (
-            <section className="card">
-              <h3 className="padded">Delivered · awaiting close</h3>
-              {docLoads.map((l) => (
-                <button
-                  key={l.id}
-                  className="row"
-                  onClick={() => request(l.id, 0)}
-                >
-                  <Strip units={l.units} mini/>
-                  <div className="grow">
-                    {ref(l.id)} · {l.units[0].model}
-                    <small>{lane(l)}</small>
-                  </div>
-                  <span>{missing(l).join(", ") || "Ready to close"}</span>
-                  <ChevronRight />
-                </button>
-              ))}
-              {!docLoads.length && <Empty>All delivered files closed.</Empty>}
-              <h3 className="padded">Upcoming checks</h3>
-              {d.loads
-                .filter((l) => ["Booked", "In transit"].includes(l.stage))
-                .map((l) => (
-                  <button
-                    key={l.id}
-                    className="row"
-                    onClick={() => request(l.id)}
-                  >
-                    <Strip units={l.units} mini/>
-                    <div className="grow">
-                      {ref(l.id)} · {lane(l)}
-                      <small>{needed(l).join(" · ")}</small>
-                    </div>
-                    <Status l={l} />
-                    <ChevronRight />
-                  </button>
-                ))}
-            </section>
-          )}
+          {view === 3 && <DocumentsWorklist d={d} now={now} send={change} open={(id,j)=>request(id,j)} />}
           {view === 4 && (
             <section className="card">
               <div className="padded between">
@@ -1970,6 +1933,8 @@ function Detail({
       </div>
       {detail===4&&<DetailEquipment l={l} change={change} edit={()=>open("edit")}/>}
       {(detail===5||detail===6)&&<ServicePanel key={detail} l={l} change={change} files={detail===5}/>}
+      {detail===5&&<><FilesRegistry l={l} d={d} now={now} send={change}/><details className="card padded"><summary><b>Carrier task · phone preview</b></summary><PhoneTask l={l} d={d} send={change}/></details></>}
+      {detail===6&&<Obligations l={l} d={d} now={now} send={change}/>}
       {detail === 0 && (
         <>
           {l.urgent && (

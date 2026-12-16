@@ -34,7 +34,7 @@ export type Planned = { request: number; rev: number; t: number; by: number; sum
 export type Ext = {
   seq: number; log: { n: number; t: number; actor: number; type: string; summary: string }[]
   dial: Dial; mail: Mail; tasks: Task[]; notices: Notice[]; docs: Doc[]; revisions: Planned[]
-  scenario: string; feedback: string[]; releases: Record<number, { by: number; t: number; rev: number }>; awards: Record<number, { t: number; rev: number }>; accepts: Record<number, { t: number; rev: number; carrier: number }>
+  scenario: string; feedback: string[]; arrivals?: Record<string, number>; reconciled?: Record<number, number>; schedule?: Record<number, number>; releases: Record<number, { by: number; t: number; rev: number }>; awards: Record<number, { t: number; rev: number }>; accepts: Record<number, { t: number; rev: number; carrier: number }>
 }
 
 /* ---------------- synthetic contacts ---------------- */
@@ -221,6 +221,13 @@ export function tickExt(x: Ext, d: Desk, t: number) {
     x.notices.unshift({ id: "N" + (x.seq + x.notices.length + 1), t, to: tk.escalatedTo, request: tk.request, text: "Overdue: " + tk.text + " (not acknowledged by " + who(tk.owner) + ")", read: false })
   }
   for (const m of x.mail.outbox) if (m.state === "Queued" && t - m.t >= 1000) m.state = "Sent"
+  for (const o of obligations(x, d, t)) if (o.state === "Overdue" && t - o.due >= 2 * HOUR) {
+    const id = "OB-" + o.request + "-" + o.stop + "-" + o.party
+    if (x.tasks.some(k => k.id === id)) continue
+    const l = d.loads.find(l => l.id === o.request)!, to = l.owner || 1
+    x.tasks.unshift({ id, request: o.request, owner: to, kind: "Check call", text: o.party + " call at " + l.stops[o.stop].city + " for " + ref(o.request) + " was missed", due: o.due, state: "Escalated", created: t, escalatedTo: to === 1 ? 2 : 1 })
+    x.notices.unshift({ id: "N" + (x.notices.length + 1), t, to: to === 1 ? 2 : 1, request: o.request, text: "Missed call escalated: " + o.party + " · " + l.stops[o.stop].city + " · " + ref(o.request), read: false })
+  }
 }
 export const unreadFor = (x: Ext, who: number) => x.notices.filter(n => n.to === who && !n.read).length
 
@@ -345,3 +352,66 @@ export function logIt(x: Ext, ctx: Ctx, type: string, summary: string) {
   x.seq++; x.log.unshift({ n: x.seq, t: ctx.t, actor: ctx.actor, type, summary }); if (x.log.length > 500) x.log.length = 500
 }
 export { clone }
+
+
+/* ---------------- files, call obligations, reconcile ---------------- */
+export const REQUIRED = (l: Load) => ["Freight agreement", "Signed BOL", "Proof of delivery", ...(l.border ? ["Stamped border documents", "Commercial invoice", "Certificate of origin", "ID plate and customs packet"] : []), "Carrier invoice"]
+export const docKey = (d: { request: number; kind: string; unit?: number; stop?: number }) => [d.request, d.kind, d.unit ?? "", d.stop ?? ""].join("|")
+export function docCmd(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
+  const l = d.loads.find(l => l.id === cmd.request || l.id === cmd.id)
+  if (cmd.type === "doc.add") {
+    if (!l || !active(l)) throw Error("Select an active request.")
+    const name = String(cmd.name || "").trim().slice(0, 80); if (!name) throw Error("Name the file.")
+    const kind = String(cmd.kind || "").trim().slice(0, 60); if (!kind) throw Error("Choose what kind of file this is.")
+    const key = docKey({ request: l.id, kind, unit: cmd.unit, stop: cmd.stop })
+    let f = x.docs.find(f => docKey(f) === key)
+    if (f) {
+      if (f.state === "Approved" || f.state === "Rejected" || f.state === "Received" || f.state === "Under review") { f.versions.push({ v: f.versions.length + 1, name, t: ctx.t, by: ctx.actor }); const was = f.state; f.state = "Received"
+        l.done = l.done.filter(k => k !== kind)
+        let extra = ""; if (l.service?.packet && ["ID plate and customs packet", "Commercial invoice", "Certificate of origin"].includes(kind)) { l.service.packet = false; extra = " · the packet to the client lead is invalid and must be rebuilt" }
+        l.events.unshift({ time: ctx.t, text: kind + " replaced (version " + f.versions.length + ", was " + was + ")" + extra }); return kind + " replaced · version " + f.versions.length + extra }
+    }
+    x.docs.unshift({ id: "F" + String(x.docs.length + 1).padStart(4, "0"), request: l.id, kind, unit: cmd.unit, stop: cmd.stop, leg: cmd.leg, versions: [{ v: 1, name, t: ctx.t, by: ctx.actor }], state: "Received" })
+    l.events.unshift({ time: ctx.t, text: kind + " received · " + name }); return kind + " received"
+  }
+  if (cmd.type === "doc.review") {
+    const f = x.docs.find(f => f.id === cmd.id); if (!f) throw Error("Unknown file.")
+    const lo = d.loads.find(l => l.id === f.request); if (!lo || !active(lo)) throw Error("Request is closed.")
+    if (!["Approved", "Rejected", "Under review"].includes(cmd.state)) throw Error("Choose a review result.")
+    if (f.state === "Replaced") throw Error("This version was replaced.")
+    f.state = cmd.state
+    if (cmd.state === "Approved" && !lo.done.includes(f.kind) && ["Signed BOL", "Proof of delivery", "Stamped border documents"].includes(f.kind)) lo.done.push(f.kind)
+    if (cmd.state !== "Approved") lo.done = lo.done.filter(k => k !== f.kind)
+    lo.events.unshift({ time: ctx.t, text: f.kind + " · " + cmd.state }); return f.kind + " " + cmd.state.toLowerCase()
+  }
+  if (cmd.type === "doc.arrival") {
+    if (!l || !active(l) || !l.stops[cmd.stop]) throw Error("Choose a stop.")
+    ;(x.arrivals ||= {})[l.id + "-" + cmd.stop] = ctx.t; l.events.unshift({ time: ctx.t, text: "Actual arrival · " + l.stops[cmd.stop].city }); return "Arrival recorded at " + l.stops[cmd.stop].city
+  }
+  if (cmd.type === "doc.reconcile") {
+    if (!l) throw Error("Select a request."); if (l.stage !== "Delivered") throw Error("Reconcile after delivery.")
+    const why = reconcileIssues(x, l); if (why.length) throw Error("Not ready to reconcile: " + why.join(" "))
+    ;(x.reconciled ||= {})[l.id] = ctx.t; l.events.unshift({ time: ctx.t, text: "Reconciled · files, calls and arrivals match" }); return "Reconciled"
+  }
+  throw Error("Unknown document command.")
+}
+export function reconcileIssues(x: Ext, l: Load): string[] {
+  const out: string[] = []
+  for (const k of ["Signed BOL", "Proof of delivery", ...(l.border ? ["Stamped border documents"] : [])]) { const f = x.docs.find(f => f.request === l.id && f.kind === k && f.state === "Approved"); if (!f && !l.done.includes(k)) out.push(k + " is not approved.") }
+  const calls = l.service?.calls.length || 0; if (calls < l.stops.length * 2) out.push((l.stops.length * 2 - calls) + " site call(s) outstanding.")
+  l.stops.forEach((_, i) => { if (!(x.arrivals || {})[l.id + "-" + i]) out.push("No actual arrival at " + l.stops[i].city + ".") })
+  return out
+}
+export type Oblig = { request: number; stop: number; party: "Dispatch" | "Driver"; due: number; done: boolean; state: "Done" | "Upcoming" | "Due soon" | "Overdue" }
+export function obligations(x: Ext, d: Desk, t: number): Oblig[] {
+  const out: Oblig[] = []
+  for (const l of d.loads) {
+    if (!["Booked", "In transit"].includes(l.stage)) continue
+    const base = x.schedule?.[l.id] ?? l.created + 24 * HOUR
+    l.stops.forEach((_, i) => (["Dispatch", "Driver"] as const).forEach(party => {
+      const due = base + i * 24 * HOUR - 2 * HOUR, done = !!l.service?.calls.includes(i + "-" + party)
+      out.push({ request: l.id, stop: i, party, due, done, state: done ? "Done" : t > due ? "Overdue" : due - t < 4 * HOUR ? "Due soon" : "Upcoming" })
+    }))
+  }
+  return out
+}

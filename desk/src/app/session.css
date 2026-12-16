@@ -28,3 +28,10 @@ ul.why li{display:flex;justify-content:space-between;gap:12px}
 .seg.wide{display:flex}.seg.wide button{flex:1;padding:9px}
 .gate{display:flex;flex-direction:column;gap:2px;margin:8px 0}.gate div{display:flex;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)}.gate span{flex:1}.gate b{font-weight:650;font-size:13px}
 .scn .row{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px}
+.phoneWrap{display:flex;justify-content:center;padding:6px 0}
+.phone{width:320px;max-width:100%;border:8px solid #172132;border-radius:34px;background:var(--surface,#fff);overflow:hidden;box-shadow:0 8px 28px rgba(23,33,50,.18)}
+.phoneBar{background:#172132;color:#fff;display:flex;justify-content:space-between;align-items:center;padding:12px 16px;font-size:13px;font-weight:650}.phoneBar small{opacity:.7}
+.phoneBody{display:flex;flex-direction:column;gap:12px;padding:16px;min-height:430px}.phoneBody small{color:var(--sub)}
+.phoneUnit{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px}.phoneUnit small{display:block}
+.shots{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px}.shots li{display:flex;gap:6px;align-items:center;border:1px dashed var(--line);border-radius:10px;padding:10px;font-size:13px}
+.phoneNav{display:flex;gap:8px;justify-content:center}.phoneNav button{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:transparent;color:inherit}.phoneNav button.on{background:var(--brand);color:#fff;border-color:var(--brand)}

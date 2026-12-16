@@ -126,3 +126,18 @@ test("every named scenario starts and the email scenario has exactly one draft",
   for (const s of scenarios) { const d = run(fresh(T0), { type: "scenario", name: s.name }, ctx(1)); assert.equal(d.ext.scenario, s.name) }
   const d = run(fresh(T0), { type: "scenario", name: "Quote in minutes" }, ctx(1)); assert.equal(d.ext.mail.inbox.filter(m => m.kind === "Draft created").length, 1)
 })
+
+test("files version on replacement, a replaced customs file invalidates the packet, close needs reconcile", () => {
+  let d = fresh(T0)
+  d = run(d, { type: "doc.add", request: 1044, kind: "Commercial invoice", name: "invoice-v1.pdf" }, ctx(1, 1))
+  d.loads.find(l => l.id === 1044).service = { photos: ["Approved"], packet: true, calls: [] }
+  d = run(d, { type: "doc.add", request: 1044, kind: "Commercial invoice", name: "invoice-v2.pdf" }, ctx(1, 2))
+  assert.equal(d.ext.docs[0].versions.length, 2); assert.equal(d.loads.find(l => l.id === 1044).service.packet, false)
+  const l = d.loads.find(l => l.stage === "Delivered")
+  assert.throws(() => run(d, { type: "move", id: l.id, to: "Closed", confirmed: true }, ctx(1, 3)), /Reconcile/)
+})
+test("overdue site calls escalate once", () => {
+  let d = fresh(T0); const n = () => d.ext.tasks.filter(t => t.kind === "Check call").length
+  d = run(d, { type: "tick", ms: 100 * 3600000 }, ctx(1, 100 * 3600000)); const first = n(); assert.ok(first > 0)
+  d = run(d, { type: "tick", ms: 1000 }, ctx(1, 100 * 3600000 + 1000)); assert.equal(n(), first)
+})

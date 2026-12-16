@@ -27,6 +27,10 @@ export function run(prev: Desk, cmd: any, ctx: Ctx): Desk {
     const l0 = prev.loads.find(l => l.id === cmd.id)
     if (l0) { const probe = structuredClone(prev); probe.ext ||= O.emptyExt(); const why = B.guard(probe, probe.loads.find(l => l.id === cmd.id)!, ctx.t); if (why.length) throw Error("Booking is blocked: " + why.join(" ")) }
   }
+  if (type === "move" && cmd.to === "Closed") {
+    const l0 = prev.loads.find(l => l.id === cmd.id)
+    if (l0 && prev.ext) { const why = O.reconcileIssues(prev.ext, l0); if (!prev.ext.reconciled?.[l0.id]) throw Error("Reconcile before closing" + (why.length ? ": " + why.join(" ") : ": press Reconcile on the Files tab.")) }
+  }
   const base = OPS.test(type) ? structuredClone(prev) : apply(prev, cmd, ctx.t)
   const d = base
   const x = (d.ext ||= O.emptyExt())
@@ -67,6 +71,8 @@ export function run(prev: Desk, cmd: any, ctx: Ctx): Desk {
     else { x.mail.hold = x.mail.hold.filter(i => i !== l.id); summary = "Hold released" }
   } else if (type.startsWith("task.") || type.startsWith("notice.")) {
     summary = O.taskCmd(x, cmd, ctx)
+  } else if (type.startsWith("doc.")) {
+    summary = O.docCmd(x, cmd, ctx, d)
   } else if (type === "scenario") {
     const keep = prev.ext?.feedback || []
     const n = startScenario(String(cmd.name), ctx); n.ext!.feedback = keep; n.ext!.seq = (prev.ext?.seq || 0)
