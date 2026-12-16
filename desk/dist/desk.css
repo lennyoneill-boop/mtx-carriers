@@ -1579,4 +1579,13 @@ table.cmp{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}tabl
 .hsScreen{width:100%;background:#0f1a2b;color:#dfe8f5;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px;text-align:center;min-height:78px;justify-content:center}.hsScreen small{color:#8fa3bf}.hsScreen span{font-size:12px;color:#8fa3bf}.hsScreen span.on{color:#5fd7a8}.hsScreen span.ring{color:#ffc46b;animation:pulse 1s infinite}
 .hsKeys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%}.hsKeys i{font-style:normal;text-align:center;padding:6px 0;border-radius:8px;background:var(--line);font-size:13px}
 @keyframes pulse{50%{opacity:.4}}@media(prefers-reduced-motion:reduce){.hsScreen span.ring{animation:none}}
+.ratefilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.rateRow{align-items:start}.rateflags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.rateflags em{font-style:normal;font-size:11px;padding:2px 7px;border-radius:999px;background:#fff1d6;color:#7a4b00}
+.rateflags em.ctx{background:#e8edf5;color:#3d4c63}
+[data-theme=dark] .rateflags em{background:#4a3410;color:#ffd58f}[data-theme=dark] .rateflags em.ctx{background:#26344a;color:#b7c6dd}
+.carrierTl{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}.carrierTl li{display:grid;grid-template-columns:92px 1fr;gap:10px;align-items:start}.carrierTl li>span{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}@media(max-width:420px){.carrierTl li{grid-template-columns:1fr}}
+.legdecks{display:flex;flex-direction:column;gap:12px;margin:10px 0}.legdeck{border:1px solid var(--line);border-radius:12px;padding:10px}.handoff{display:block;margin-top:6px;color:var(--accent,#d63a1f)}
+.row.static:has(.unitpick){flex-wrap:wrap;gap:6px 12px}.unitpick{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:flex-start;min-width:0}
+.card>.inset[role=note]{margin:0 16px 8px;border-radius:12px}.card>.padded.ratefilters{padding-bottom:0}
 

@@ -1,3 +1,4 @@
+import { Strip } from "./machines"
 import { useState } from "react"
 import { Check, Copy, RotateCcw, Send, Inbox, FastForward, TriangleAlert, ShieldCheck, Timer, FlaskConical, Clock3 } from "lucide-react"
 import { ref, names, lane } from "../lib/desk"
@@ -139,7 +140,7 @@ export function CarrierMessages({ l, d, now, send }: { l: Load; d: Desk; now: nu
 export function Notices({ d, now, who, send, open }: { d: Desk; now: number; who: number; send: Send; open: (id: number) => void }) {
   const x = d.ext!, mine = x.notices.filter(n => n.to === who), tasks = x.tasks.filter(t => (t.owner === who && ["Open", "Escalated"].includes(t.state)) || (t.escalatedTo === who && t.state === "Escalated"))
   return <>
-    {tasks.map(t => <div className="row static" key={t.id}><span><strong>{t.text}</strong><small>{t.state === "Escalated" ? (t.escalatedTo === who ? "Escalated to you" : "Overdue · escalated to " + names[t.escalatedTo!]) : "Due " + until(t.due, now)} · {names[t.owner]}</small></span>
+    {tasks.map(t => <div className="row static" key={t.id}>{d.loads.find(l => l.id === t.request) && <Strip units={d.loads.find(l => l.id === t.request)!.units} mini />}<span><strong>{t.text}</strong><small>{t.state === "Escalated" ? (t.escalatedTo === who ? "Escalated to you" : "Overdue · escalated to " + names[t.escalatedTo!]) : "Due " + until(t.due, now)} · {names[t.owner]}</small></span>
       <span className="exc"><button className="text" onClick={() => open(t.request)}>Open</button><button className="text" onClick={() => send({ type: "task.ack", id: t.id }, "Acknowledged")}>Acknowledge</button></span></div>)}
     {mine.slice(0, 8).map(n => <div className="row static" key={n.id}><span><strong>{n.text}</strong><small>{ago(n.t, now)}{n.read ? "" : " · new"}</small></span></div>)}
     {!tasks.length && !mine.length && <small>No tasks or notifications for you.</small>}

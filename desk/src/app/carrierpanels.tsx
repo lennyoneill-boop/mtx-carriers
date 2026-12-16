@@ -4,6 +4,8 @@ import { ref, lane } from "../lib/desk"
 import type { Carrier, Desk, Load } from "../lib/desk"
 import { matchCarriers, tierOf, TIER, expired } from "../lib/match"
 import { fmtTime, until } from "../lib/time"
+import { LegDecks } from "./machines"
+import { carrierTimeline } from "../lib/timeline"
 
 type Send = (cmd: any, msg?: string) => Promise<boolean>
 export const EvidenceBadge = ({ c, now }: { c: Carrier; now: number }) => {
@@ -68,12 +70,28 @@ export function OfferedTruck({ l, d, send }: { l: Load; d: Desk; send: Send }) {
 /* Handoff legs: one load, more than one truck */
 export function Legs({ l, d, send }: { l: Load; d: Desk; send: Send }) {
   const legs = d.ext!.legs?.[l.id], [city, setCity] = useState(""), a = l.stops[0].city, z = l.stops.at(-1)!.city
-  const all = l.units.map((_, i) => i)
+  const all = l.units.map((_, i) => i), [edit, setEdit] = useState<Record<number, number[]>>({})
+  const shown = legs || [{ from: a, to: z, units: all }]
+  const unitsOf = (i: number) => edit[i] || shown[i].units
+  const toggle = (i: number, u: number) => setEdit({ ...edit, [i]: unitsOf(i).includes(u) ? unitsOf(i).filter(k => k !== u) : [...unitsOf(i), u].sort() })
+  const dirty = Object.keys(edit).length > 0
   return <div className="card padded"><h3>Truck legs</h3>
     <small>One truck by default. Add a handoff city when two carriers split the route. Changing legs creates a new plan revision and retires release, award and acceptance.</small>
-    {legs ? legs.map((g, i) => <div className="row static" key={i}><span><strong>Leg {i + 1} · {g.from} → {g.to}</strong><small>{g.units.map(u => l.units[u]?.model).join(" + ")}</small></span></div>) : <div className="row static"><span><strong>Single truck · {a} → {z}</strong></span></div>}
+    <LegDecks l={l} legs={shown.map((g, i) => ({ ...g, units: unitsOf(i) }))} />
+    {legs && l.units.length > 1 && <div role="group" aria-label="Units on each leg">{legs.map((g, i) => <div className="row static" key={i}><span><strong>Leg {i + 1} carries</strong><small>{g.from} → {g.to}</small></span>
+      <span className="exc unitpick">{l.units.map((u, k) => <label className="check" key={k}><input type="checkbox" checked={unitsOf(i).includes(k)} onChange={() => toggle(i, k)} />{k + 1} · {u.model}</label>)}</span></div>)}
+      {dirty && <div className="sim-actions"><button className="btn" onClick={async () => { if (await send({ type: "plan.legs", id: l.id, legs: legs.map((g, i) => ({ ...g, units: unitsOf(i) })) }, "auto")) setEdit({}) }}>Save units on each leg</button><button className="text" onClick={() => setEdit({})}>Undo</button></div>}</div>}
     <div className="sim-actions"><input value={city} onChange={e => setCity(e.target.value)} placeholder="Handoff city, ST" aria-label="Handoff city" />
       <button className="btn" disabled={!city.trim()} onClick={() => send({ type: "plan.legs", id: l.id, legs: [{ from: a, to: city.trim(), units: all }, { from: city.trim(), to: z, units: all }] }, "auto")}>Split at handoff</button>
       {legs && <button className="text" onClick={() => send({ type: "plan.legs", id: l.id, legs: [{ from: a, to: z, units: all }] }, "auto")}>Back to one truck</button>}</div>
+  </div>
+}
+
+export function CarrierTimeline({ c, d, now, open }: { c: Carrier; d: Desk; now: number; open?: (id: number) => void }) {
+  const [all, setAll] = useState(false), items = carrierTimeline(c, d), shown = all ? items : items.slice(0, 8)
+  return <div className="card padded"><div className="between"><h3>History · {items.length}</h3><small>Calls, offers, messages and evidence, newest first</small></div>
+    {!items.length && <small>Nothing recorded for this carrier yet. The first call, offer or message will appear here.</small>}
+    <ol className="carrierTl">{shown.map((i, k) => <li key={k}><b className="pill">{i.kind}</b><span>{i.text}<small>{fmtTime(i.t)}{i.request ? " · " : ""}{i.request && open ? <button className="text" onClick={() => open(i.request!)}>{ref(i.request)}</button> : i.request ? ref(i.request) : ""}</small></span></li>)}</ol>
+    {items.length > 8 && <button className="text" onClick={() => setAll(!all)}>{all ? "Show fewer" : "Show all " + items.length}</button>}
   </div>
 }

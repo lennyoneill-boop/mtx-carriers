@@ -222,3 +222,42 @@ test("typed callback times respect the zone", () => {
   }
   assert.ok(Number.isNaN(zonedToUtc("tomorrow", "ET")))
 })
+
+import { rateKind, rateCad, rateFlags } from "../src/lib/desk.ts"
+test("planning rates must name RFP; USD needs an exchange rate; context stays context", () => {
+  const d = fresh(T0), base = { lane: "Toronto, ON → Buffalo, NY", model: "Genie S-40", buy: 1000, when: new Date(T0).toISOString().slice(0, 10), terms: "Fuel included" }
+  assert.throws(() => run(d, { type: "rate", row: { ...base, source: "Paid buy", kind: "Planning rate" } }, ctx(1)), /RFP/)
+  const ok = run(d, { type: "rate", row: { ...base, source: "RFP", kind: "Planning rate" } }, ctx(1)); assert.equal(ok.rates.length, d.rates.length + 1)
+  assert.throws(() => run(d, { type: "rate", row: { ...base, source: "Bid", kind: "Public context" } }, ctx(1)), /public context/i)
+  assert.throws(() => run(d, { type: "rate", row: { ...base, source: "Bid", currency: "USD" } }, ctx(1)), /exchange rate/i)
+  const usd = { ...base, source: "Bid", currency: "USD", fx: 1.37, fxSource: "Sample rate" }
+  assert.equal(rateCad(usd), 1370); assert.equal(rateCad({ ...usd, fx: undefined }), null)
+  assert.equal(rateKind({ ...base, source: "RFP" }), "Planning rate")
+  assert.ok(rateFlags({ ...base, source: "Paid buy", when: "2020-01-01" }, T0).some(f => f.startsWith("Stale")))
+  assert.ok(rateFlags({ ...base, source: "Public context", kind: "Public context" }, T0).some(f => f.startsWith("Context")))
+})
+
+test("carrier invoice amount is checked against the accepted buy; a variance needs a reason and goes stale with a new invoice", () => {
+  let d = fresh(T0); const l = d.loads.find(l => l.stage === "Delivered"); assert.ok(l.quote, "sample delivered load has a quote")
+  const issues = () => O.reconcileIssues(d.ext, d.loads.find(z => z.id === l.id)).filter(i => /invoice/i.test(i))
+  assert.ok(issues().some(i => /not received/.test(i)))
+  assert.throws(() => run(d, { type: "doc.add", request: l.id, kind: "Carrier invoice", name: "inv.pdf" }, ctx(1, 1)), /total/i)
+  const buy = l.quote.buy
+  d = run(d, { type: "doc.add", request: l.id, kind: "Carrier invoice", name: "inv.pdf", amount: buy + 200 }, ctx(1, 2))
+  const f = d.ext.docs.find(f => f.request === l.id && f.kind === "Carrier invoice"); d = run(d, { type: "doc.review", id: f.id, state: "Approved" }, ctx(1, 3))
+  assert.ok(issues().some(i => /accepted buy/.test(i)), "over-billing blocks reconcile")
+  assert.throws(() => run(d, { type: "doc.variance", request: l.id, note: "ok" }, ctx(1, 4)), /sentence/)
+  d = run(d, { type: "doc.variance", request: l.id, note: "Fuel surcharge agreed by phone with dispatcher" }, ctx(1, 5)); assert.equal(issues().length, 0)
+  d = run(d, { type: "doc.add", request: l.id, kind: "Carrier invoice", name: "inv2.pdf", amount: buy + 300 }, ctx(1, 6)); d = run(d, { type: "doc.review", id: f.id, state: "Approved" }, ctx(1, 7))
+  assert.ok(issues().some(i => /accepted buy/.test(i)), "a new invoice amount needs a fresh decision")
+  d = run(d, { type: "doc.add", request: l.id, kind: "Carrier invoice", name: "inv3.pdf", amount: buy + 10 }, ctx(1, 8)); d = run(d, { type: "doc.review", id: f.id, state: "Approved" }, ctx(1, 9))
+  assert.equal(issues().length, 0, "within tolerance matches")
+})
+
+import { carrierTimeline } from "../src/lib/timeline.ts"
+test("carrier timeline gathers calls, offers, messages and evidence, newest first", () => {
+  const d = fresh(T0), c = d.carriers.find(c => d.loads.some(l => l.offers.some(o => o.carrier === c.id))) || d.carriers[0]
+  const tl = carrierTimeline(c, d); assert.ok(tl.length > 0)
+  for (let i = 1; i < tl.length; i++) assert.ok(tl[i - 1].t >= tl[i].t)
+  assert.ok(tl.some(i => i.kind === "Offer") || tl.some(i => i.kind === "Call note"))
+})

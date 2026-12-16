@@ -2,6 +2,8 @@
 import {useState, useMemo} from "react"
 import {Plus,ExternalLink,Truck,BookOpen,ChevronRight,Check,Search,Trash2,Copy,Pencil,RotateCcw,SlidersHorizontal,FileCheck2,Camera,MapPin,Mail} from "lucide-react"
 import {serviceFor,mailFor,names,active,ref} from "../lib/desk"
+import {who} from "../lib/ops"
+import {fmtTime} from "../lib/time"
 import type {Desk,Load,Plan,Command,MailRules} from "../lib/desk"
 import {norm,ft,sizes,boxText,isFull,screen,groups,defaultLayout} from "../lib/measure"
 import type {Layout} from "../lib/measure"
@@ -248,6 +250,14 @@ export function CompactRig({p}:{p:Plan}){
  if(v.space===null || !v.valid || c.split)return null
  return <Trailer config={c} units={groups(p.units,false)[0].map(x=>x.u)} compact/>
 }
+export function LegDecks({l,legs}:{l:Load;legs:{from:string;to:string;units:number[]}[]}){
+ const config=l.layout||defaultLayout
+ return <div className="legdecks">{legs.map((g,i)=>{
+  const us=g.units.map(k=>l.units[k]).filter(Boolean)
+  return <section key={i} className="legdeck"><div className="between"><strong>Leg {i+1} · {g.from} → {g.to}</strong><small>{us.length} of {l.units.length} unit{l.units.length===1?"":"s"} aboard</small></div>
+   {us.length?<PlanDrawing p={{...l,units:us}} config={config} mini/>:<small>No units on this leg.</small>}
+   {i<legs.length-1&&<small className="handoff">Handoff at {g.to}{l.units.length>1&&legs[i+1].units.length<g.units.length?" · "+(g.units.length-legs[i+1].units.length)+" unit(s) stay here":""}</small>}</section>})}</div>
+}
 function PlanDrawing({p,config,mini=false}:{p:Plan;config:Layout;mini?:boolean}){
  const a=groups(p.units,config.split)
  return <div className="eq-drawings">{a.map((g,i)=>{
@@ -310,7 +320,7 @@ export function DeckTool({p,update,change}:{p:Plan|Load;update?:(x:Partial<Plan>
   {(!early||trial)&&!update&&<small>Comparison only · Confirmed requests stay unchanged.</small>}
  </div>
 }
-export function DetailEquipment({l,change,edit}:{l:Load;change:Change;edit:()=>void}){
+export function DetailEquipment({l,change,edit,d}:{l:Load;change:Change;edit:()=>void;d?:Desk}){
  return <>
   <DeckTool p={l} change={change}/>
   <div className="between"><h3>Equipment · {l.units.length}</h3>{["Sourcing","Quote sent"].includes(l.stage)&&<button className="text" onClick={edit}><Pencil/> Edit machines</button>}</div>
@@ -320,8 +330,23 @@ export function DetailEquipment({l,change,edit}:{l:Load;change:Change;edit:()=>v
     <Specs u={u}/><small>{u.confirmed?"Unit checked":u.confirmed===false?"Confirm actual unit":"Illustrative entry"} · {u.evidence||"Source pending"}</small>
     {info?.spec&&<details><summary>Manufacturer reference</summary><p>{info.spec.note}</p>
       <Specs u={selectOption({info,name:u.model,kind:info.kind},1)}/><SafeSource href={info.spec.url}>{info.spec.title}</SafeSource></details>}
+    {d&&<UnitHistory l={l} d={d} i={i} id={info?.id}/>}
     </div>})}
  </>
+}
+/* What changed about one unit's measurements, and whether the fit was checked after it. */
+function UnitHistory({l,d,i,id}:{l:Load;d:Desk;i:number;id?:string}){
+ const x=d.ext, revs=(x?.revisions||[]).filter(r=>r.request===l.id).sort((a,b)=>a.rev-b.rev), last=revs[revs.length-1]
+ const rows:{t:number;text:string;stale?:boolean}[]=[]
+ for(const c of (id&&x?.models?.[id]?.corrections)||[]) rows.push({t:c.t,text:c.field+" "+(c.old||"blank")+" → "+c.next+" · "+c.reason+" · "+who(c.by),stale:!!last&&c.t>last.t})
+ for(let k=1;k<revs.length;k++){const a=revs[k-1].snap?.units[i],b=revs[k].snap?.units[i]; if(!a||!b) continue
+  const ch:string[]=[]; if(a.model!==b.model) ch.push("machine "+a.model+" → "+b.model); if(a.weight!==b.weight) ch.push("weight "+a.weight+" → "+b.weight); if(JSON.stringify(a.size)!==JSON.stringify(b.size)) ch.push("size changed"); if(a.drop!==b.drop) ch.push("drop "+a.drop+" → "+b.drop)
+  if(ch.length) rows.push({t:revs[k].t,text:"Plan revision "+revs[k].rev+" · "+ch.join(", ")})}
+ rows.sort((a,b)=>b.t-a.t)
+ return <details><summary>Measurement history{rows.length?" · "+rows.length:""}</summary>
+  {!rows.length&&<small>No corrections or plan changes for this unit yet. Use the equipment library to correct a measurement with a reason.</small>}
+  {rows.map((r,k)=><div key={k} className="row static"><span><strong>{r.text}</strong><small>{fmtTime(r.t)}</small></span>{r.stale&&<b className="pill Uncertain">Recheck the fit</b>}</div>)}
+ </details>
 }
 export function ServicePanel({l,change,files}:{l:Load;change:Change;files:boolean}){
  const s=serviceFor(l), enabled=active(l)

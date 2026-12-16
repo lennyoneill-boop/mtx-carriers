@@ -82,13 +82,17 @@ import {
   hour,
   valid,
   completePlan,
+  rateKind,
+  rateCad,
+  rateFlags,
 } from "../lib/desk"
 import Dialler from "./dialler"
-import { CarrierCapabilities, Matches, OfferedTruck, EvidenceBadge, Legs } from "./carrierpanels"
+import { CarrierTimeline, CarrierCapabilities, Matches, OfferedTruck, EvidenceBadge, Legs } from "./carrierpanels"
 import { PerformanceDrill } from "./perfpanel"
 import { FilesRegistry, PhoneTask, Obligations, DocumentsWorklist } from "./docspanels"
 import { ReviewControls, Automation, BookingPanel, RevisionPanel, PeoplePreviews, CarrierMessages, Notices } from "./opspanels"
 import { Machine } from "./equipment"
+import { LaneRates } from "./ratespanel"
 import {Thumb, Strip, CompactRig, MachineEditor, Library, PlanPreview, DetailEquipment, DeckTool, ServicePanel, IntegrationPanel,PairExample} from "./machines"
 import {norm} from "../lib/measure"
 
@@ -995,36 +999,7 @@ export default function App() {
             </div>
           )}
           {view === 3 && <DocumentsWorklist d={d} now={now} send={change} open={(id,j)=>request(id,j)} />}
-          {view === 4 && (
-            <section className="card">
-              <div className="padded between">
-                <input
-                  className="grow"
-                  aria-label="Search lane evidence"
-                  placeholder="Search lane or equipment"
-                  value={contact}
-                  onChange={(e) => contactSearch(e.target.value)}
-                />
-                <small>Sample CAD buys · context excluded from estimates</small>
-              </div>
-              {d.rates
-                .filter((r) => found(r.lane + r.model + r.source, contact))
-                .map((r, i) => (
-                  <div key={i} className="dataRow">
-                    <div className="eq-name"><Thumb u={{model:r.model}}/><strong>{r.model}<small>{r.when}</small></strong></div>
-                    <span>{r.lane}</span>
-                    <span>
-                      {r.source}
-                      <small>{r.terms}</small>
-                    </span>
-                    <strong>{money(r.buy)} CAD</strong>
-                  </div>
-                ))}
-              {!d.rates.some((r) =>
-                found(r.lane + r.model + r.source, contact),
-              ) && <Empty>No matching evidence.</Empty>}
-            </section>
-          )}
+          {view === 4 && <LaneRates d={d} now={now} add={() => open("rate")} />}
           {view === 5 && <PerformanceDrill d={d} now={now} open={(id)=>request(id)} />}
         </main>
       </section>
@@ -1307,6 +1282,7 @@ export default function App() {
             <>
               <CarrierForm c={carrier} change={change} finish={dismiss} />
               {carrier && <CarrierCapabilities c={carrier} d={d} now={now} send={change} />}
+              {carrier && <CarrierTimeline c={carrier} d={d} now={now} open={(id) => request(id)} />}
             </>
           )}
           {modal === "call" && carrier && (
@@ -1767,30 +1743,56 @@ function RateForm({ change, finish }: FormProps) {
     model: "",
     when: new Date().toISOString().slice(0, 10),
     source: "RFP",
+    kind: "Planning rate",
+    currency: "CAD",
     buy: 0,
     terms: "",
   })
+  const kind = r.kind || "Paid buy"
+  const lockedSource = kind === "Planning rate" ? "RFP" : kind === "Public context" ? "Public context" : null
+  const clean = (): Rate => {
+    const row: Rate = { ...r, source: (lockedSource || r.source) as Rate["source"] }
+    if (!row.service?.trim()) delete row.service
+    if (!row.inclusions?.trim()) delete row.inclusions
+    if (row.currency !== "USD") { delete row.fx; delete row.fxSource }
+    return row
+  }
   return (
     <form
       onSubmit={async (e) => {
         e.preventDefault()
-        if (await change({ type: "rate", row: r })) finish()
+        if (await change({ type: "rate", row: clean() })) finish()
       }}
     >
-      <Field title="Source">
-        <select
-          value={r.source}
-          onChange={(e) =>
-            set({ ...r, source: e.target.value as Rate["source"] })
-          }
-        >
-          <option>RFP</option>
-          <option>Paid buy</option>
-          <option>Bid</option>
-          <option>Planning rate</option>
-          <option>Public context</option>
-        </select>
-      </Field>
+      <div className="two">
+        <Field title="Record type">
+          <select
+            value={kind}
+            onChange={(e) => {
+              const k = e.target.value as NonNullable<Rate["kind"]>
+              set({ ...r, kind: k, source: k === "Planning rate" ? "RFP" : k === "Public context" ? "Public context" : r.source === "RFP" || r.source === "Public context" ? "Paid buy" : r.source })
+            }}
+          >
+            <option>Planning rate</option>
+            <option>Paid buy</option>
+            <option>Bid</option>
+            <option>Public context</option>
+          </select>
+        </Field>
+        <Field title={lockedSource ? "Source · fixed for this type" : "Source"}>
+          <select
+            value={lockedSource || r.source}
+            disabled={!!lockedSource}
+            onChange={(e) => set({ ...r, source: e.target.value as Rate["source"] })}
+          >
+            {lockedSource ? <option>{lockedSource}</option> : <>
+              <option>Paid buy</option>
+              <option>Bid</option>
+              <option>RFP</option>
+            </>}
+          </select>
+        </Field>
+      </div>
       <Field title="Lane · use City, ST → City, ST">
         <input
           required
@@ -1800,40 +1802,45 @@ function RateForm({ change, finish }: FormProps) {
           }
         />
       </Field>
-      <Field title="Machine">
-        <input
-          required
-          value={r.model}
-          onChange={(e) => set({ ...r, model: e.target.value })}
-        />
-      </Field>
       <div className="two">
-        <Field title="CAD amount">
-          <input
-            required
-            type="number"
-            min="1"
-            step=".01"
-            value={r.buy || ""}
-            onChange={(e) => set({ ...r, buy: +e.target.value })}
-          />
+        <Field title="Machine">
+          <input required value={r.model} onChange={(e) => set({ ...r, model: e.target.value })} />
         </Field>
+        <Field title="Service (optional)">
+          <input value={r.service || ""} maxLength={90} placeholder="Step deck, ramps" onChange={(e) => set({ ...r, service: e.target.value })} />
+        </Field>
+      </div>
+      <div className="two">
+        <Field title="Amount">
+          <input required type="number" min="1" step=".01" value={r.buy || ""} onChange={(e) => set({ ...r, buy: +e.target.value })} />
+        </Field>
+        <Field title="Currency">
+          <select value={r.currency || "CAD"} onChange={(e) => set({ ...r, currency: e.target.value as "CAD" | "USD" })}>
+            <option>CAD</option>
+            <option>USD</option>
+          </select>
+        </Field>
+      </div>
+      {r.currency === "USD" && (
+        <div className="two">
+          <Field title="CAD per USD">
+            <input required type="number" min="0.5" max="3" step=".0001" value={r.fx || ""} onChange={(e) => set({ ...r, fx: +e.target.value })} />
+          </Field>
+          <Field title="Exchange rate source and date">
+            <input required maxLength={90} value={r.fxSource || ""} placeholder="Sample rate, Dec 16" onChange={(e) => set({ ...r, fxSource: e.target.value })} />
+          </Field>
+        </div>
+      )}
+      <div className="two">
         <Field title="As of">
-          <input
-            required
-            type="date"
-            value={r.when}
-            onChange={(e) => set({ ...r, when: e.target.value })}
-          />
+          <input required type="date" value={r.when} onChange={(e) => set({ ...r, when: e.target.value })} />
+        </Field>
+        <Field title="Inclusions (fuel, tolls, duties)">
+          <input value={r.inclusions || ""} maxLength={90} placeholder="Fuel included" onChange={(e) => set({ ...r, inclusions: e.target.value })} />
         </Field>
       </div>
       <Field title="Terms and source reference">
-        <input
-          required
-          maxLength={90}
-          value={r.terms}
-          onChange={(e) => set({ ...r, terms: e.target.value })}
-        />
+        <input required maxLength={90} value={r.terms} onChange={(e) => set({ ...r, terms: e.target.value })} />
       </Field>
       <button className="primary">Save evidence</button>
     </form>
@@ -1938,7 +1945,7 @@ function Detail({
           </button>
         ))}
       </div>
-      {detail===4&&<><DetailEquipment l={l} change={change} edit={()=>open("edit")}/><Legs l={l} d={d} send={change}/></>}
+      {detail===4&&<><DetailEquipment l={l} d={d} change={change} edit={()=>open("edit")}/><Legs l={l} d={d} send={change}/></>}
       {(detail===5||detail===6)&&<ServicePanel key={detail} l={l} change={change} files={detail===5}/>}
       {detail===5&&<><FilesRegistry l={l} d={d} now={now} send={change}/><details className="card padded"><summary><b>Carrier task · phone preview</b></summary><PhoneTask l={l} d={d} send={change}/></details></>}
       {detail===6&&<Obligations l={l} d={d} now={now} send={change}/>}
@@ -2385,8 +2392,9 @@ function Pricing({
       l.units.length === 1,
   )
   const references = rates
-    .filter((r) => r.source !== "Public context")
-    .map((r) => r.buy)
+    .filter((r) => rateKind(r) !== "Public context")
+    .map((r) => rateCad(r))
+    .filter((v): v is number => v !== null)
   const [q, set] = useState<Omit<Quote, "time">>({
     offer: 0,
     buy: 0,
@@ -2477,25 +2485,25 @@ function Pricing({
                 key={i}
                 className={
                   "row " +
-                  (q.basis === r.source + " " + r.when && q.buy === r.buy
+                  (q.basis === r.source + " " + r.when && q.buy === rateCad(r)
                     ? "highlight"
                     : "")
                 }
-                disabled={r.source === "Public context"}
+                disabled={rateKind(r) === "Public context" || rateCad(r) === null}
                 onClick={() =>
                   set({
                     ...q,
                     offer: 0,
-                    buy: r.buy,
+                    buy: rateCad(r) || 0,
                     basis: r.source + " " + r.when,
                   })
                 }
               >
                 <span>
-                  {r.source} · {r.when}
-                  <small>{r.terms}</small>
+                  {rateKind(r)}{r.source !== rateKind(r) ? " · " + r.source : ""} · {r.when}
+                  <small>{r.terms}{rateFlags(r, now).length ? " · " + rateFlags(r, now).join(" · ") : ""}</small>
                 </span>
-                <strong>{money(r.buy)} CAD</strong>
+                <strong>{rateCad(r) === null ? "No CAD value" : money(rateCad(r) as number) + " CAD"}</strong>
               </button>
             ))}
           {!l.offers.length && (l.code === "1/3" || !references.length) && (

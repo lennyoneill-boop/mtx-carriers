@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Check, Upload, Smartphone, Camera, Clock3, ShieldCheck, TriangleAlert, ChevronRight } from "lucide-react"
 import { ref, lane, names, missing, active } from "../lib/desk"
 import type { Desk, Load } from "../lib/desk"
-import { REQUIRED, reconcileIssues, obligations } from "../lib/ops"
+import { REQUIRED, reconcileIssues, obligations, invoiceCheck } from "../lib/ops"
 import { fmtTime, ago, until } from "../lib/time"
 import { Strip, Thumb } from "./machines"
 
@@ -12,7 +12,7 @@ const KINDS = (l: Load) => [...new Set([...REQUIRED(l), "Photo set", "Delivery s
 /* Files for one request: by load, unit and stop, with versions and review */
 export function FilesRegistry({ l, d, now, send }: { l: Load; d: Desk; now: number; send: Send }) {
   const x = d.ext!, files = x.docs.filter(f => f.request === l.id)
-  const [kind, setKind] = useState(KINDS(l)[0]), [target, setTarget] = useState("load")
+  const [kind, setKind] = useState(KINDS(l)[0]), [target, setTarget] = useState("load"), [amount, setAmount] = useState(""), [vnote, setVnote] = useState("")
   const open = active(l), issues = l.stage === "Delivered" ? reconcileIssues(x, l) : []
   const name = (k: string) => k.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + ref(l.id) + "-v" + ((files.find(f => f.kind === k)?.versions.length || 0) + 1) + ".pdf"
   const tgt = target.startsWith("u") ? { unit: +target.slice(1) } : target.startsWith("s") ? { stop: +target.slice(1) } : {}
@@ -21,17 +21,24 @@ export function FilesRegistry({ l, d, now, send }: { l: Load; d: Desk; now: numb
     <div className="between"><h3>Files · {files.length}</h3><small>Sample files. Nothing is uploaded.</small></div>
     <div className="two"><label className="field">Kind<select value={kind} onChange={e => setKind(e.target.value)}>{KINDS(l).map(k => <option key={k}>{k}</option>)}</select></label>
       <label className="field">Belongs to<select value={target} onChange={e => setTarget(e.target.value)}><option value="load">Whole load</option>{l.units.map((u, i) => <option key={i} value={"u" + i}>Unit {i + 1} · {u.model}</option>)}{l.stops.map((s, i) => <option key={i} value={"s" + i}>{i ? "Drop " + i : "Pickup"} · {s.city}</option>)}</select></label></div>
-    <div className="sim-actions"><button className="btn" disabled={!open} onClick={() => send({ type: "doc.add", request: l.id, kind, name: name(kind), ...tgt }, "auto")}><Upload size={14} />Simulate receiving a file</button></div>
+    {kind === "Carrier invoice" && <label className="field">Invoice total (CAD)<input type="number" min="1" step=".01" value={amount} placeholder={l.quote ? "Accepted buy is " + l.quote.buy : "Total on the invoice"} onChange={e => setAmount(e.target.value)} /></label>}
+    <div className="sim-actions"><button className="btn" disabled={!open || (kind === "Carrier invoice" && !(+amount > 0))} onClick={async () => { if (await send({ type: "doc.add", request: l.id, kind, name: name(kind), ...(kind === "Carrier invoice" ? { amount: +amount } : {}), ...tgt }, "auto") && kind === "Carrier invoice") setAmount("") }}><Upload size={14} />Simulate receiving a file</button></div>
     {required.map(k => { const f = files.filter(f => f.kind === k)
-      return <div className="row static" key={k}><span><strong>{k}</strong><small>{f.length ? f.map(z => "v" + z.versions.length + " · " + z.state).join(" · ") : l.done.includes(k) ? "Verified" : "Missing"}</small></span>
+      return <div className="row static" key={k}><span><strong>{k}</strong><small>{f.length ? f.map(z => "v" + z.versions.length + " · " + z.state + (z.versions[z.versions.length - 1]?.amount !== undefined ? " · CAD " + z.versions[z.versions.length - 1].amount : "")).join(" · ") : l.done.includes(k) ? "Verified" : "Missing"}</small></span>
         <span className="exc">{f.some(z => z.state === "Received" || z.state === "Under review") && f.filter(z => ["Received", "Under review"].includes(z.state)).slice(0, 1).map(z => <span key={z.id} className="exc"><button className="text" onClick={() => send({ type: "doc.review", id: z.id, state: "Approved" }, "auto")}>Approve</button><button className="text" onClick={() => send({ type: "doc.review", id: z.id, state: "Rejected" }, "auto")}>Reject</button></span>)}</span></div> })}
-    {files.filter(f => !required.includes(f.kind)).map(f => <div className="row static" key={f.id}><span><strong>{f.kind}{f.unit !== undefined ? " · unit " + (f.unit + 1) : ""}{f.stop !== undefined ? " · stop " + (f.stop + 1) : ""}</strong><small>v{f.versions.length} · {f.versions.at(-1)!.name} · {ago(f.versions.at(-1)!.t, now)} · {f.state}</small></span>
+    {files.filter(f => !required.includes(f.kind)).map(f => <div className="row static" key={f.id}>{f.unit !== undefined && l.units[f.unit] ? <Thumb u={l.units[f.unit]} /> : null}<span><strong>{f.kind}{f.unit !== undefined ? " · unit " + (f.unit + 1) : ""}{f.stop !== undefined ? " · stop " + (f.stop + 1) : ""}</strong><small>v{f.versions.length} · {f.versions.at(-1)!.name} · {ago(f.versions.at(-1)!.t, now)} · {f.state}</small></span>
       {["Received", "Under review"].includes(f.state) && <span className="exc"><button className="text" onClick={() => send({ type: "doc.review", id: f.id, state: "Approved" }, "auto")}>Approve</button><button className="text" onClick={() => send({ type: "doc.review", id: f.id, state: "Rejected" }, "auto")}>Reject</button></span>}</div>)}
     {["Booked", "In transit", "Delivered"].includes(l.stage) && <>
       <h3>Actual arrivals</h3>
       {l.stops.map((s, i) => { const t = (x.arrivals || {})[l.id + "-" + i]; return <div className="row static" key={i}><span><strong>{i ? "Drop " + i : "Pickup"} · {s.city}</strong><small>{t ? "Arrived " + fmtTime(t) : "Not recorded"}</small></span>{!t && open && <button className="text" onClick={() => send({ type: "doc.arrival", request: l.id, stop: i }, "auto")}>Record arrival now</button>}</div> })}</>}
     {l.stage === "Delivered" && <>
       <div className="inset">{issues.length ? <><TriangleAlert size={15} /> <ul className="why">{issues.map(i => <li key={i}><span>{i}</span></li>)}</ul></> : x.reconciled?.[l.id] ? <><ShieldCheck size={15} /> Reconciled {ago(x.reconciled[l.id], now)}. You can close the request.</> : <><Check size={15} /> Everything matches. Reconcile to unlock closing.</>}</div>
+      {(() => { const iv = invoiceCheck(x, l), v = x.variance?.[l.id]; if (!iv || iv.amount === undefined) return null
+        if (iv.ok) return <small>Carrier invoice CAD {iv.amount} matches the accepted buy CAD {iv.expected}.</small>
+        if (v && v.amount === iv.amount) return <small><ShieldCheck size={13} /> Difference accepted: {v.note}</small>
+        return <div className="inset"><strong>Invoice differs from the accepted buy by CAD {Math.abs(iv.amount - iv.expected)}.</strong>
+          <label className="field">Why do you accept it?<input maxLength={300} value={vnote} placeholder="For example, fuel surcharge agreed by phone" onChange={e => setVnote(e.target.value)} /></label>
+          <button className="btn" disabled={vnote.trim().length < 10} onClick={async () => { if (await send({ type: "doc.variance", request: l.id, note: vnote }, "auto")) setVnote("") }}>Accept the difference</button></div> })()}
       <button className="primary" disabled={!!issues.length || !!x.reconciled?.[l.id]} onClick={() => send({ type: "doc.reconcile", request: l.id }, "auto")}>Reconcile before close</button></>}
   </div>
 }
@@ -58,7 +65,7 @@ export function Obligations({ l, d, now, send }: { l: Load; d: Desk; now: number
   const list = obligations(d.ext!, d, now).filter(o => o.request === l.id)
   if (!list.length) return <small>Call obligations start once the request is booked.</small>
   return <div className="card padded"><div className="between"><h3>Call obligations · {list.filter(o => o.done).length}/{list.length}</h3><small>Dispatch and driver are called separately for every stop.</small></div>
-    {list.map(o => <div className="row static" key={o.stop + o.party}><span><strong>{o.party} · {o.stop ? "Drop " + o.stop : "Pickup"} · {l.stops[o.stop].city}</strong><small>{o.done ? "Confirmed" : "Due " + fmtTime(o.due) + " · " + (o.state === "Overdue" ? "overdue" : until(o.due, now))}</small></span>
+    {list.map(o => <div className="row static" key={o.stop + o.party}><Strip units={l.units.filter(u => !o.stop || u.drop === o.stop)} mini /><span><strong>{o.party} · {o.stop ? "Drop " + o.stop : "Pickup"} · {l.stops[o.stop].city}</strong><small>{o.done ? "Confirmed" : "Due " + fmtTime(o.due) + " · " + (o.state === "Overdue" ? "overdue" : until(o.due, now))}</small></span>
       <b className={"pill " + (o.state === "Overdue" ? "Failed" : o.done ? "Delivered" : o.state === "Due soon" ? "Uncertain" : "Sent")}>{o.state}</b></div>)}
   </div>
 }

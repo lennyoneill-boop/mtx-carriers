@@ -29,12 +29,14 @@ export type Mail = { inbox: Inbound[]; seen: string[]; outbox: OutMsg[]; hold: n
 
 export type Task = { id: string; request: number; owner: number; kind: "Assignment" | "Check call" | "Documents"; text: string; due: number; state: "Open" | "Acknowledged" | "Escalated" | "Done"; created: number; escalatedTo?: number }
 export type Notice = { id: string; t: number; to: number; text: string; request?: number; read: boolean }
-export type Doc = { id: string; request: number; kind: string; unit?: number; stop?: number; leg?: string; versions: { v: number; name: string; t: number; by: number }[]; state: "Missing" | "Received" | "Under review" | "Approved" | "Rejected" | "Replaced" }
+export type Doc = { id: string; request: number; kind: string; unit?: number; stop?: number; leg?: string; versions: { v: number; name: string; t: number; by: number; amount?: number }[]; state: "Missing" | "Received" | "Under review" | "Approved" | "Rejected" | "Replaced" }
 export type Snap = { code: string; border: boolean; layout?: any; stops: string[]; units: { model: string; size?: any; weight: number; drop: number }[]; legs?: string }
 export type Planned = { request: number; rev: number; t: number; by: number; summary: string; hash: string; snap?: Snap }
 export type QuoteRev = { n: number; t: number; by: number; plan: number; carrier: number; buy: number; fees: number; method: string; target: number; sell: number; basis: string; state: "Current" | "Superseded" | "Expired" }
 export type CustomModel = { key: string; label: string; make: string; model: string; kind: string; base?: string; spec?: { lengthIn: number; widthIn: number; heightIn: number; weightLb: number; title: string; note: string }; by: number; t: number; corrections: { t: number; by: number; field: string; old: string; next: string; reason: string }[] }
+export type Variance = { amount: number; expected: number; note: string; by: number; t: number }
 export type Ext = {
+  variance?: Record<number, Variance>
   seq: number; log: { n: number; t: number; actor: number; type: string; summary: string }[]
   dial: Dial; mail: Mail; tasks: Task[]; notices: Notice[]; docs: Doc[]; revisions: Planned[]
   models?: Record<string, CustomModel>; people?: Record<number, { backup: number; client: string; andrew: string; lyonRep: string }>; quotes?: Record<number, QuoteRev[]>; legs?: Record<number, { from: string; to: string; units: number[]; note: string }[]>; scenario: string; feedback: string[]; arrivals?: Record<string, number>; reconciled?: Record<number, number>; schedule?: Record<number, number>; releases: Record<number, { by: number; t: number; rev: number }>; awards: Record<number, { t: number; rev: number }>; accepts: Record<number, { t: number; rev: number; carrier: number }>
@@ -366,15 +368,17 @@ export function docCmd(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
     if (!l || !active(l)) throw Error("Select an active request.")
     const name = String(cmd.name || "").trim().slice(0, 80); if (!name) throw Error("Name the file.")
     const kind = String(cmd.kind || "").trim().slice(0, 60); if (!kind) throw Error("Choose what kind of file this is.")
+    let amount: number | undefined
+    if (kind === "Carrier invoice") { amount = Number(cmd.amount); if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) throw Error("Enter the invoice total in CAD from the carrier invoice."); amount = Math.round(amount * 100) / 100 }
     const key = docKey({ request: l.id, kind, unit: cmd.unit, stop: cmd.stop })
     let f = x.docs.find(f => docKey(f) === key)
     if (f) {
-      if (f.state === "Approved" || f.state === "Rejected" || f.state === "Received" || f.state === "Under review") { f.versions.push({ v: f.versions.length + 1, name, t: ctx.t, by: ctx.actor }); const was = f.state; f.state = "Received"
+      if (f.state === "Approved" || f.state === "Rejected" || f.state === "Received" || f.state === "Under review") { f.versions.push({ v: f.versions.length + 1, name, t: ctx.t, by: ctx.actor, ...(amount !== undefined ? { amount } : {}) }); const was = f.state; f.state = "Received"
         l.done = l.done.filter(k => k !== kind)
         let extra = ""; if (l.service?.packet && ["ID plate and customs packet", "Commercial invoice", "Certificate of origin"].includes(kind)) { l.service.packet = false; extra = " · the packet to the client lead is invalid and must be rebuilt" }
         l.events.unshift({ time: ctx.t, text: kind + " replaced (version " + f.versions.length + ", was " + was + ")" + extra }); return kind + " replaced · version " + f.versions.length + extra }
     }
-    x.docs.unshift({ id: "F" + String(x.docs.length + 1).padStart(4, "0"), request: l.id, kind, unit: cmd.unit, stop: cmd.stop, leg: cmd.leg, versions: [{ v: 1, name, t: ctx.t, by: ctx.actor }], state: "Received" })
+    x.docs.unshift({ id: "F" + String(x.docs.length + 1).padStart(4, "0"), request: l.id, kind, unit: cmd.unit, stop: cmd.stop, leg: cmd.leg, versions: [{ v: 1, name, t: ctx.t, by: ctx.actor, ...(amount !== undefined ? { amount } : {}) }], state: "Received" })
     l.events.unshift({ time: ctx.t, text: kind + " received · " + name }); return kind + " received"
   }
   if (cmd.type === "doc.review") {
@@ -387,6 +391,13 @@ export function docCmd(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
     if (cmd.state !== "Approved") lo.done = lo.done.filter(k => k !== f.kind)
     lo.events.unshift({ time: ctx.t, text: f.kind + " · " + cmd.state }); return f.kind + " " + cmd.state.toLowerCase()
   }
+  if (cmd.type === "doc.variance") {
+    if (!l || l.stage !== "Delivered") throw Error("Record a variance after delivery.")
+    const inv = invoiceCheck(x, l); if (!inv || inv.ok) throw Error("The invoice matches the accepted buy. No variance to record.")
+    const note = String(cmd.note || "").trim().slice(0, 300); if (note.length < 10) throw Error("Explain the difference in a sentence, for example a fuel or wait-time charge you agreed.")
+    ;(x.variance ||= {})[l.id] = { amount: inv.amount, expected: inv.expected, note, by: ctx.actor, t: ctx.t }
+    l.events.unshift({ time: ctx.t, text: "Invoice variance accepted · CAD " + inv.amount + " vs CAD " + inv.expected + " · " + note }); return "Variance recorded"
+  }
   if (cmd.type === "doc.arrival") {
     if (!l || !active(l) || !l.stops[cmd.stop]) throw Error("Choose a stop.")
     ;(x.arrivals ||= {})[l.id + "-" + cmd.stop] = ctx.t; l.events.unshift({ time: ctx.t, text: "Actual arrival · " + l.stops[cmd.stop].city }); return "Arrival recorded at " + l.stops[cmd.stop].city
@@ -398,9 +409,20 @@ export function docCmd(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
   }
   throw Error("Unknown document command.")
 }
+/** Compare the latest approved carrier invoice with the accepted buy. Tolerance: the larger of CAD 25 or 1%. */
+export function invoiceCheck(x: Ext, l: Load): { amount: number; expected: number; ok: boolean } | undefined {
+  const f = x.docs.find(f => f.request === l.id && f.kind === "Carrier invoice" && f.state === "Approved"); if (!f) return undefined
+  const amount = f.versions[f.versions.length - 1]?.amount, expected = l.quote?.buy; if (amount === undefined) return { amount: undefined as any, expected: expected || 0, ok: false }
+  if (expected === undefined) return { amount, expected: 0, ok: false }
+  return { amount, expected, ok: Math.abs(amount - expected) <= Math.max(25, expected * 0.01) }
+}
 export function reconcileIssues(x: Ext, l: Load): string[] {
   const out: string[] = []
   for (const k of ["Signed BOL", "Proof of delivery", ...(l.border ? ["Stamped border documents"] : [])]) { const f = x.docs.find(f => f.request === l.id && f.kind === k && f.state === "Approved"); if (!f && !l.done.includes(k)) out.push(k + " is not approved.") }
+  const inv = invoiceCheck(x, l)
+  if (!inv) out.push("Carrier invoice is not received and approved.")
+  else if (inv.amount === undefined) out.push("Carrier invoice total is not recorded.")
+  else if (!inv.ok && !(x.variance?.[l.id] && x.variance[l.id].amount === inv.amount)) out.push("Carrier invoice is CAD " + inv.amount.toLocaleString("en-CA") + ", the accepted buy was CAD " + inv.expected.toLocaleString("en-CA") + " (difference CAD " + Math.abs(inv.amount - inv.expected).toLocaleString("en-CA") + "). Ask the carrier to reissue, or record why you accept it.")
   const calls = l.service?.calls.length || 0; if (calls < l.stops.length * 2) out.push((l.stops.length * 2 - calls) + " site call(s) outstanding.")
   l.stops.forEach((_, i) => { if (!(x.arrivals || {})[l.id + "-" + i]) out.push("No actual arrival at " + l.stops[i].city + ".") })
   return out

@@ -114,6 +114,12 @@ const evidence = z.object({
   buy: amount,
   when: z.string().date(),
   terms: label,
+  kind: z.enum(["Paid buy", "Bid", "Planning rate", "Public context"]).optional(),
+  service: label.optional(),
+  currency: z.enum(["CAD", "USD"]).optional(),
+  fx: z.number().positive().max(10).optional(),
+  fxSource: label.optional(),
+  inclusions: z.string().trim().max(90).optional(),
 })
 export const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("save"), id: id.optional(), plan }),
@@ -168,6 +174,18 @@ export type Carrier = Profile & {
 export type Offer = z.infer<typeof offer> & { time: number }
 export type Quote = z.infer<typeof quote> & { time: number }
 export type Rate = z.infer<typeof evidence>
+export const rateKind = (r: Rate): NonNullable<Rate["kind"]> =>
+  r.kind || (r.source === "Public context" ? "Public context" : r.source === "Planning rate" ? "Planning rate" : r.source === "Bid" ? "Bid" : r.source === "Paid buy" ? "Paid buy" : "Planning rate")
+/** Amount in CAD, or null when a foreign-currency rate has no exchange rate recorded. */
+export const rateCad = (r: Rate): number | null => (r.currency === "USD" ? (r.fx ? Math.round(r.buy * r.fx * 100) / 100 : null) : r.buy)
+export function rateFlags(r: Rate, now: number): string[] {
+  const out: string[] = [], age = (now - Date.parse(r.when + "T12:00:00Z")) / 86400000
+  if (age > 90) out.push("Stale · " + Math.round(age) + " days old")
+  if (rateKind(r) === "Public context") out.push("Context only · never a carrier offer")
+  if (r.currency === "USD" && !r.fx) out.push("Incomplete · no exchange rate")
+  if (rateKind(r) !== "Public context" && !r.inclusions && !/fuel|incl|excl|ramps/i.test(r.terms)) out.push("Incomplete · inclusions not stated")
+  return out
+}
 export type Load = Plan & {
   id: number
   service?: Service
@@ -632,6 +650,12 @@ export function apply(previous: Desk, input: unknown, t: number): Desk {
   if (a.type === "rate") {
     if (a.row.when > new Date(t).toISOString().slice(0, 10))
       throw Error("A rate observation cannot be in the future.")
+    if (a.row.kind === "Planning rate" && a.row.source !== "RFP")
+      throw Error("A planning rate must name RFP as its source.")
+    if (a.row.kind === "Public context" && a.row.source !== "Public context")
+      throw Error("Public context must be recorded as public context.")
+    if (a.row.currency === "USD" && !a.row.fx)
+      throw Error("A USD rate needs the exchange rate used, with its source.")
     if (d.rates.some((r) => JSON.stringify(r) === JSON.stringify(a.row)))
       throw Error("Evidence already recorded.")
     d.rates.unshift(a.row)
