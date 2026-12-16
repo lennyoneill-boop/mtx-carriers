@@ -10,3 +10,13 @@
 .sim-phase i.green{background:#15996e}.sim-actions{display:flex;flex-wrap:wrap;gap:11px;align-items:center}
 .sim .between{flex-wrap:wrap}
 @media(max-width:980px){.sim{grid-template-columns:minmax(0,1fr)}.sim section:nth-child(2){grid-row:1}.sim-list{max-height:265px}}
+.phases{display:flex;gap:6px;list-style:none;margin:0;padding:0;flex-wrap:wrap}
+.phases li{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--line);color:var(--sub)}
+.phases li.on{background:var(--brand);color:#fff;font-weight:650}
+ul.why{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+ul.why li{display:flex;justify-content:space-between;gap:12px}
+.review{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+.review small{display:block;color:var(--sub)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:5px 11px;font-size:13px;cursor:pointer;color:inherit}
+.seg button.on{background:var(--brand);color:#fff}

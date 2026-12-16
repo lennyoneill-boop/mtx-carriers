@@ -44,6 +44,9 @@ import {
   Route,
   CircleCheck,
 } from "lucide-react"
+import { exchange, subscribe, announce, operator, clock, prefs } from "../lib/store"
+import type { Snapshot } from "../lib/store"
+import { lastSummary } from "../lib/engine"
 import {
   active,
   apply,
@@ -80,7 +83,7 @@ import {
   valid,
   completePlan,
 } from "../lib/desk"
-import Session from "./session"
+import Dialler from "./dialler"
 import { Machine } from "./equipment"
 import {Thumb, Strip, CompactRig, MachineEditor, Library, PlanPreview, DetailEquipment, DeckTool, ServicePanel, IntegrationPanel,PairExample} from "./machines"
 import {norm} from "../lib/measure"
@@ -240,51 +243,15 @@ function Overlay({
     </dialog>
   )
 }
-type Snapshot = { revision: number; state: Desk }
-// Review edition. All environments use the sample store. No external calls.
-const store = (() => {
-  const memory = new Map<string,string>()
-  let disk: Storage | undefined
-  try {
-    disk = window.localStorage
-    disk.setItem("mtx-ui-export-check","1")
-    disk.removeItem("mtx-ui-export-check")
-  } catch { disk = undefined }
-  return {
-    getItem(k: string) {
-      if (memory.has(k)) return memory.get(k)
-      try { return disk?.getItem(k) } catch { return undefined }
-    },
-    setItem(k: string, v: string) {
-      try { if (disk) { disk.setItem(k,v); return } } catch {}
-      memory.set(k,v)
-    },
-  }
-})()
-async function exchange(
-  body: { open: true } | { revision: number; command: Command },
-): Promise<Snapshot> {
-  {
-    const key = "mtx-ui-export-v2",
-      raw = store.getItem(key)
-    const old: Snapshot = raw
-      ? JSON.parse(raw)
-      : { revision: 0, state: sample(Date.now()) }
-    if ("command" in body) {
-      if (old.revision !== body.revision)
-        throw new Error("Refresh to see the latest changes.")
-      old.state = apply(old.state, body.command, Date.now())
-      old.revision++
-    }
-    store.setItem(key, JSON.stringify(old))
-    return old
-  }
+const store = {
+  getItem: (k: string) => prefs.get(k),
+  setItem: (k: string, v: string) => prefs.set(k, v),
 }
 export default function App() {
   const [snap, setSnap] = useState<Snapshot>(),
     [error, err] = useState(""),
     [busy, setBusy] = useState(false),
-    [now, tick] = useState(Date.now()),
+    [now, tick] = useState(clock.now()),
     [toast, say] = useState("")
   const [view, sv] = useState(0),
     [modal, m] = useState(""),
@@ -294,7 +261,7 @@ export default function App() {
     [detail, sd] = useState(0),
     [query, sq] = useState(""),
     [theme, dark] = useState(false),
-    [who, sw] = useState(1)
+    [who, setWho] = useState(operator.get())
   const [tab, st] = useState(0),
     [stage, ss] = useState(""),
     [code, sc] = useState(""),
@@ -316,7 +283,7 @@ export default function App() {
   const reload = async () => {
     try {
       setSnap(await exchange({ open: true }))
-      tick(Date.now())
+      tick(clock.now())
     } catch {
       err(
         "The private workspace couldn’t open. Check your connection and retry.",
@@ -324,7 +291,8 @@ export default function App() {
     }
   }
   useEffect(() => {
-    reload()
+    exchange({ command: { type: "dial.restore" }, actor: operator.get() }).then(()=>reload()).catch(()=>reload())
+    const off = subscribe(() => { exchange({ open: true }).then(setSnap).catch(() => {}) })
     const sections=()=>{
       if(location.hash==="#deck")open("deck")
       if(location.hash==="#equipment")open("library")
@@ -343,8 +311,9 @@ export default function App() {
       }
     }
     window.addEventListener("keydown", key)
-    const timer = setInterval(() => tick(Date.now()), 30000)
+    const timer = setInterval(() => tick(clock.now()), 30000)
     return () => {
+      off()
       clearInterval(timer)
       window.removeEventListener("keydown", key)
       window.removeEventListener("hashchange",sections)
@@ -363,9 +332,12 @@ export default function App() {
       lock.current = true
       setBusy(true)
       err("")
-      const s = await exchange({ revision: snap.revision, command })
-      setSnap(s)
-      tick(Date.now())
+      const t = String((command as any).type || "")
+      const key = (globalThis.crypto?.randomUUID?.() ?? String(Math.random()))
+      const s = await exchange({ revision: /^(dial|mail|task|notice|feedback|clock)/.test(t) ? undefined : snap.revision, command, actor: who, key })
+      setSnap(s); announce()
+      if (msg === "auto") msg = lastSummary(s.state) || "Saved"
+      tick(clock.now())
       say(msg)
       return true
     } catch (e: any) {
@@ -379,6 +351,9 @@ export default function App() {
       lock.current = false
       setBusy(false)
     }
+  }
+  const quiet = async (command: any) => {
+    try { const s = await exchange({ command, actor: who }); setSnap(s); tick(clock.now()); announce() } catch {}
   }
   if (!snap)
     return (
@@ -648,8 +623,8 @@ export default function App() {
                 Add carrier
               </button>
             ) : view === 2 ? (
-              <button className={dial?"btn":"primary"} disabled={!dial&&!queue.length} onClick={()=>session(!dial)}>
-                <PhoneCall />{dial?"Exit simulation":"Simulate calls"}
+              <button className={dial?"btn":"primary"} onClick={()=>session(!dial)}>
+                <PhoneCall />{dial?"Exit dialler":"Open dialler"}
               </button>
             ) : view === 4 ? (
               <button className="primary" onClick={() => open("rate")}>
@@ -960,7 +935,7 @@ export default function App() {
               ) && <Empty>No matching carriers.</Empty>}
             </section>
           )}
-          {view === 2 && dial && <Session queue={queue} loads={live} change={change} back={()=>session(false)}/>}
+          {view === 2 && dial && <Dialler d={d} now={now} actor={who} send={change} quiet={quiet} back={()=>session(false)}/>}
           {view === 2 && !dial && (
             <div className="split">
               <section className="card">
@@ -1186,7 +1161,7 @@ export default function App() {
           {modal === "settings" && (
             <>
               <Field title="Operator view · affects My requests only">
-                <select value={who} onChange={(e) => sw(+e.target.value)}>
+                <select value={who} onChange={(e) => { operator.set(+e.target.value); setWho(+e.target.value) }}>
                   <option value="1">Lead operator</option>
                   <option value="2">Sourcing rep</option>
                 </select>

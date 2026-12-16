@@ -153,6 +153,15 @@ export type Profile = z.infer<typeof profile>
 export type Carrier = Profile & {
   id: number
   blocked: boolean
+  dispatcher?: string
+  tz?: string
+  truckRamps?: "Unknown" | "Confirmed" | "No ramps"
+  through?: string
+  frequency?: string
+  trailers?: { type: string; ramps: string; ramp: string; units: number }[]
+  verified?: { by: string; at: number; source: string; expires: number }
+  negative?: string[]
+  dedicatedOnly?: boolean
   history: { time: number; note: string; outcome: string; request?: number }[]
   due: number
 }
@@ -169,7 +178,7 @@ export type Load = Plan & {
   done: string[]
   events: { time: number; text: string }[]
 }
-export type Desk = { loads: Load[]; carriers: Carrier[]; rates: Rate[]; mail?:MailRules }
+export type Desk = { loads: Load[]; carriers: Carrier[]; rates: Rate[]; mail?:MailRules; ext?: import("./ops").Ext }
 export const serviceFor=(l:Load):Service=>l.service||{photos:l.units.map(()=>"Missing" as const),packet:false,calls:[]}
 export const mailFor=(d:Desk):MailRules=>d.mail||{inbox:true,internal:true,intro:false}
 export const requiresRamps=(l:Plan)=>l.stops.some(s=>s.ramp==="Bring ramps"||s.truckRamps==="Required")

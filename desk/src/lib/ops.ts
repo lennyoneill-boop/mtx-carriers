@@ -1,0 +1,347 @@
+// Simulated operations: sequential dialler, email routing, outbox, tasks and the replay log.
+// Pure functions over plain data. Nothing here reaches a network, phone or mailbox.
+import { extract, ref, lane, active, names } from "./desk.ts"
+import type { Desk, Load } from "./desk.ts"
+import { parts, isWeekday } from "./time.ts"
+
+export const MIN = 60000, HOUR = 3600000
+
+/* ---------------- types ---------------- */
+export type ContactState = "Ready" | "Callback" | "Done" | "Do not contact" | "Wrong number" | "Unavailable"
+export type Contact = {
+  id: number; carrierId?: number; name: string; company: string; phone: string; tz: string
+  ramps: "Unknown" | "Confirmed" | "No ramps"; partial: "Unknown" | "Yes" | "No"
+  state: ContactState; callbackAt?: number; callbackTz?: string; attempts: number; last?: string; note?: string
+}
+export type Phase = "ready" | "reserved" | "ringing" | "connected" | "wrap-up" | "saved"
+export type SessionStatus = "idle" | "running" | "paused" | "stopped" | "finished"
+export type DialSession = {
+  owner: number; status: SessionStatus; phase: Phase; current?: number; phaseAt: number
+  scenario: string; auto: boolean; saved: number; request?: number; lastResult?: string; sysOutcome?: string
+}
+export type CallRec = { n: number; t: number; contact: number; by: number; outcome: string; note: string; fields: string[]; request?: number }
+export type Dial = { contacts: Contact[]; reservations: Record<number, { by: number; until: number }>; sessions: Record<number, DialSession>; calls: CallRec[] }
+
+export type Inbound = { id: string; from: string; subject: string; body: string; t: number; kind: "Draft created" | "Added to request" | "Exception" | "Duplicate ignored"; request?: number; reason?: string; dupes: number }
+export type MsgState = "Queued" | "Sent" | "Delivered" | "Bounced" | "Uncertain" | "Failed" | "Stopped" | "Replied"
+export type OutMsg = { id: string; thread: string; request: number; carrier: number; to: string; subject: string; body: string; state: MsgState; t: number; attempts: number; note?: string; reply?: string }
+export type Mail = { inbox: Inbound[]; seen: string[]; outbox: OutMsg[]; hold: number[]; optOut: string[] }
+
+export type Task = { id: string; request: number; owner: number; kind: "Assignment" | "Check call" | "Documents"; text: string; due: number; state: "Open" | "Acknowledged" | "Escalated" | "Done"; created: number; escalatedTo?: number }
+export type Notice = { id: string; t: number; to: number; text: string; request?: number; read: boolean }
+export type Doc = { id: string; request: number; kind: string; unit?: number; stop?: number; leg?: string; versions: { v: number; name: string; t: number; by: number }[]; state: "Missing" | "Received" | "Under review" | "Approved" | "Rejected" | "Replaced" }
+export type Planned = { request: number; rev: number; t: number; by: number; summary: string; hash: string }
+export type Ext = {
+  seq: number; log: { n: number; t: number; actor: number; type: string; summary: string }[]
+  dial: Dial; mail: Mail; tasks: Task[]; notices: Notice[]; docs: Doc[]; revisions: Planned[]
+  scenario: string; feedback: string[]; releases: Record<number, { by: number; t: number; rev: number }>; awards: Record<number, { t: number; rev: number }>; accepts: Record<number, { t: number; rev: number; carrier: number }>
+}
+
+/* ---------------- synthetic contacts ---------------- */
+const first = ["Alex","Sam","Jordan","Casey","Morgan","Taylor","Riley","Avery","Quinn","Jamie","Drew","Cameron","Reese","Parker","Skyler","Rowan","Devon","Harper","Logan","Blake"]
+const last = ["Hart","Voss","Lindqvist","Okafor","Moreau","Tanaka","Brandt","Silva","Kowalski","Reyes","Novak","Fraser","Dube","Petrov","Ng","Walsh","Ibarra","Sato","Mercer","Lund"]
+const co = ["Ridge","Prairie","Summit","Harbour","Granite","Cedar","Lakeshore","Northern","Coastal","Timber","Iron","Blue Heron","Cobalt","Stonegate","Redwood"]
+const sfx = ["Haulage","Freight","Carriers","Transport","Logistics","Flatbeds","Heavy Haul"]
+const zones = ["ET","ET","CT","CT","MT","PT","AT"]
+export function seedContacts(n = 120): Contact[] {
+  const out: Contact[] = []
+  for (let i = 0; i < n; i++) {
+    const c: Contact = {
+      id: 5000 + i, name: first[i % 20] + " " + last[(i * 7) % 20],
+      company: co[(i * 3) % 15] + " " + sfx[(i * 5) % 7],
+      phone: "(555) 01" + String(10 + (i % 90)).padStart(2, "0") + "-" + String(2000 + i * 13).slice(-4),
+      tz: zones[i % 7], ramps: i % 5 === 0 ? "Confirmed" : i % 11 === 0 ? "No ramps" : "Unknown",
+      partial: i % 4 === 0 ? "Yes" : "Unknown", state: "Ready", attempts: 0,
+    }
+    if (i % 17 === 3) c.state = "Do not contact"
+    if (i % 23 === 5) c.state = "Wrong number"
+    out.push(c)
+  }
+  return out
+}
+export const dedupe = (cs: Contact[]) => { const s = new Set<string>(); return cs.filter(c => { const k = c.phone.replace(/\D/g, ""); if (s.has(k)) return false; s.add(k); return true }) }
+
+export const SCENARIOS = ["Dispatcher answers", "No answer", "Busy", "Voicemail", "Wrong number", "Callback requested", "Connection error"] as const
+export const WRAP_OUTCOMES = ["Spoke", "No answer", "Busy", "Voicemail", "Callback", "Wrong number", "Unavailable", "Do not contact", "Failed"] as const
+export const RING_MS = 1500, LEAD_MS = 800, HOLD_MS = 10 * MIN
+
+export const emptyMail = (): Mail => ({ inbox: [], seen: [], outbox: [], hold: [], optOut: [] })
+export const emptyDial = (): Dial => ({ contacts: dedupe(seedContacts()), reservations: {}, sessions: {}, calls: [] })
+export const emptyExt = (): Ext => ({ seq: 0, log: [], dial: emptyDial(), mail: emptyMail(), tasks: [], notices: [], docs: [], revisions: [], scenario: "Fresh sample desk", feedback: [], releases: {}, awards: {}, accepts: {} })
+
+export type Ctx = { t: number; actor: number; key?: string }
+const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x))
+export const who = (n: number) => names[n] || "Operator"
+
+/* ---------------- calling windows and eligibility ---------------- */
+export function inWindow(c: Contact, t: number) {
+  if (!isWeekday(t, c.tz)) return false
+  const { h } = parts(t, c.tz); return h >= 8 && h < 17
+}
+export function eligible(c: Contact, t: number, d: Dial, actor: number, bypassWindow = false) {
+  if (!["Ready", "Callback"].includes(c.state)) return false
+  const r = d.reservations[c.id]; if (r && r.by !== actor && r.until > t) return false
+  if (c.state === "Callback" && c.callbackAt && c.callbackAt > t) return false
+  return bypassWindow || inWindow(c, t)
+}
+export function whyNot(c: Contact, t: number, d: Dial, actor: number) {
+  if (c.state === "Do not contact") return "Do not contact"
+  if (c.state === "Wrong number") return "Wrong number"
+  if (c.state === "Unavailable") return "Marked unavailable"
+  if (c.state === "Done") return "Already reached"
+  const r = d.reservations[c.id]; if (r && r.by !== actor && r.until > t) return "Reserved by " + who(r.by)
+  if (c.state === "Callback" && c.callbackAt && c.callbackAt > t) return "Callback not due"
+  if (!inWindow(c, t)) return "Outside calling hours (" + c.tz + ")"
+  return ""
+}
+export function queueFor(d: Dial, t: number, actor: number) {
+  return d.contacts.filter(c => eligible(c, t, d, actor)).sort((a, b) => Number(b.state === "Callback") - Number(a.state === "Callback") || a.attempts - b.attempts || a.id - b.id)
+}
+
+/* ---------------- call-note review ---------------- */
+export type Proposal = { field: "ramps" | "partial"; old: string; next: string; phrase: string }
+export function proposals(note: string, c: Pick<Contact, "ramps" | "partial">): Proposal[] {
+  const patch = extract(note), out: Proposal[] = []
+  const phrase = (re: RegExp) => note.match(re)?.[0] || ""
+  if (patch.ramps && patch.ramps !== c.ramps) out.push({ field: "ramps", old: c.ramps, next: patch.ramps, phrase: phrase(/no ramps|without ramps|do(?:es)? not have ramps|has ramps|have ramps|ramps confirmed|carries ramps/i) })
+  if (patch.partial && patch.partial !== c.partial) out.push({ field: "partial", old: c.partial, next: patch.partial, phrase: phrase(/no partials|dedicated only|do(?:es)? not take partials|takes? partials|accepts? partials/i) })
+  return out
+}
+
+/* ---------------- dialler reducer ---------------- */
+function session(x: Ext, actor: number, t: number): DialSession {
+  return x.dial.sessions[actor] ||= { owner: actor, status: "idle", phase: "ready", phaseAt: t, scenario: "Dispatcher answers", auto: true, saved: 0 }
+}
+function release(x: Ext, s: DialSession) {
+  if (s.current !== undefined && x.dial.reservations[s.current]?.by === s.owner) delete x.dial.reservations[s.current]
+  s.current = undefined
+}
+function claimNext(x: Ext, s: DialSession, t: number) {
+  const q = queueFor(x.dial, t, s.owner)
+  const c = q.find(c => !x.dial.reservations[c.id] || x.dial.reservations[c.id].until <= t || x.dial.reservations[c.id].by === s.owner)
+  if (!c) { s.phase = "ready"; s.status = "finished"; s.current = undefined; s.lastResult = "Queue finished · " + s.saved + " calls saved"; return false }
+  x.dial.reservations[c.id] = { by: s.owner, until: t + HOLD_MS }
+  s.current = c.id; s.phase = "reserved"; s.phaseAt = t; s.sysOutcome = undefined
+  return true
+}
+const sysFor: Record<string, string> = { "No answer": "No answer", Busy: "Busy", Voicemail: "Voicemail", "Wrong number": "Wrong number", "Connection error": "Failed" }
+
+export function dialCmd(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
+  const { t, actor } = ctx, s = session(x, actor, t)
+  const cur = () => x.dial.contacts.find(c => c.id === s.current)
+  switch (cmd.type) {
+    case "dial.start": {
+      if (["reserved", "ringing", "connected", "wrap-up"].includes(s.phase) && s.status === "running") throw Error("A call is already in progress.")
+      release(x, s); s.status = "running"; s.saved = 0; s.request = cmd.request; s.lastResult = undefined
+      if (cmd.scenario) s.scenario = cmd.scenario
+      const ok = claimNext(x, s, t)
+      return ok ? "Session started · next contact reserved" : "Nobody is eligible right now"
+    }
+    case "dial.scenario": { if (!SCENARIOS.includes(cmd.value)) throw Error("Unknown call scenario."); s.scenario = cmd.value; return "Next call: " + cmd.value }
+    case "dial.auto": { s.auto = !!cmd.value; return "Auto-advance " + (s.auto ? "on" : "off") }
+    case "dial.ring": {
+      if (s.status !== "running") throw Error("Start or resume the session first.")
+      if (s.phase !== "reserved" || !cur()) throw Error("Reserve a contact first.")
+      const r = x.dial.reservations[s.current!]; if (!r || r.by !== actor) throw Error("This contact is held by someone else.")
+      s.phase = "ringing"; s.phaseAt = t; cur()!.attempts++; return "Ringing " + cur()!.name
+    }
+    case "dial.poll": { // advances timers only while a person has the dialler open
+      if (s.status !== "running") return ""
+      if (s.phase === "reserved" && s.auto && t - s.phaseAt >= LEAD_MS) { s.phase = "ringing"; s.phaseAt = t; cur()!.attempts++; return "Ringing " + cur()!.name }
+      if (s.phase === "ringing" && t - s.phaseAt >= RING_MS) {
+        if (s.scenario === "Dispatcher answers" || s.scenario === "Callback requested") { s.phase = "connected"; s.phaseAt = t; return "Connected" }
+        s.phase = "wrap-up"; s.phaseAt = t; s.sysOutcome = sysFor[s.scenario] || "No answer"; return s.sysOutcome
+      }
+      if (x.dial.reservations[s.current ?? -1]) x.dial.reservations[s.current!].until = Math.max(x.dial.reservations[s.current!].until, t + HOLD_MS)
+      return ""
+    }
+    case "dial.wrap": {
+      if (!["connected", "wrap-up"].includes(s.phase)) throw Error("There is no call to save.")
+      const c = cur()!; const o = cmd.outcome as string
+      if (!WRAP_OUTCOMES.includes(o as any)) throw Error("Choose an outcome.")
+      const note = String(cmd.note || "").trim()
+      if (o === "Spoke" && !note) throw Error("Add a note about what the dispatcher said.")
+      if (o === "Callback" && !(cmd.callbackAt > t)) throw Error("Choose a callback time in the future, with its time zone.")
+      const props = o === "Spoke" ? proposals(note, c) : []
+      const accepted: string[] = (cmd.accept || []).filter((f: string) => props.some(p => p.field === f))
+      for (const p of props) if (accepted.includes(p.field)) (c as any)[p.field] = p.next
+      c.last = o; c.note = note || c.note
+      if (o === "Do not contact") c.state = "Do not contact"
+      else if (o === "Wrong number") c.state = "Wrong number"
+      else if (o === "Unavailable") c.state = "Unavailable"
+      else if (o === "Callback") { c.state = "Callback"; c.callbackAt = cmd.callbackAt; c.callbackTz = cmd.callbackTz || c.tz }
+      else if (o === "Spoke") c.state = "Done"
+      else { c.state = "Ready"; c.callbackAt = t + (o === "No answer" || o === "Failed" ? 24 : 4) * HOUR; c.state = "Callback" }
+      x.dial.calls.unshift({ n: x.dial.calls.length + 1, t, contact: c.id, by: actor, outcome: o, note, fields: accepted, request: s.request })
+      if (c.carrierId) {
+        const k = d.carriers.find(k => k.id === c.carrierId)
+        if (k) { k.history.unshift({ time: t, note: note || o, outcome: o === "Spoke" ? "Spoke" : o === "Do not contact" ? "Do not contact" : o === "Callback" ? "Callback" : "No answer", request: s.request }); if (o === "Do not contact") k.blocked = true; for (const f of accepted) (k as any)[f] = props.find(p => p.field === f)!.next }
+      }
+      const l = d.loads.find(l => l.id === s.request); if (l && active(l)) l.events.unshift({ time: t, text: c.company + " · " + o + (note ? " · " + note : "") })
+      release(x, s); s.phase = "saved"; s.saved++; s.lastResult = c.name + " · " + o
+      if (o === "Do not contact") { s.status = "paused"; return "Do not contact recorded · session paused" }
+      if (s.status === "running" && s.auto) { const ok = claimNext(x, s, t); return "Call saved" + (ok ? " · next contact reserved" : " · queue finished") }
+      s.phase = "ready"; return "Call saved"
+    }
+    case "dial.next": {
+      if (s.status !== "running") throw Error("Start or resume the session first.")
+      if (["reserved", "ringing", "connected", "wrap-up"].includes(s.phase)) throw Error("Finish the current contact first.")
+      return claimNext(x, s, t) ? "Next contact reserved" : "Queue finished"
+    }
+    case "dial.pause": case "dial.stop": {
+      const stop = cmd.type === "dial.stop"
+      if (["reserved", "ringing"].includes(s.phase)) { release(x, s); s.phase = "ready" }
+      s.status = stop ? "stopped" : "paused"; s.phaseAt = t
+      return (stop ? "Session stopped" : "Session paused") + (["connected", "wrap-up"].includes(s.phase) ? " · save the current call" : "")
+    }
+    case "dial.resume": {
+      if (s.status !== "paused" && s.status !== "stopped") throw Error("Nothing to resume.")
+      s.status = "running"; s.phaseAt = t
+      if (["connected", "wrap-up"].includes(s.phase)) return "Resumed · save the call"
+      return claimNext(x, s, t) ? "Resumed · next contact reserved" : "Queue finished"
+    }
+    case "dial.restore": { // a reload never starts or continues a call
+      let n = 0
+      for (const k of Object.keys(x.dial.sessions)) { const z = x.dial.sessions[+k]
+        if (["reserved", "ringing"].includes(z.phase)) { release(x, z); z.phase = "ready"; z.status = "paused"; n++ }
+        else if (z.status === "running" && !["connected", "wrap-up"].includes(z.phase)) { z.status = "paused"; n++ } }
+      return n ? "Session paused after reload" : ""
+    }
+    case "dial.reset": { x.dial = emptyDial(); return "Contacts reset" }
+  }
+  throw Error("Unknown dialler command.")
+}
+
+/* ---------------- time: reservations, tasks, callbacks, mail ---------------- */
+export function tickExt(x: Ext, d: Desk, t: number) {
+  for (const k of Object.keys(x.dial.reservations)) { const r = x.dial.reservations[+k]; if (r.until <= t) { delete x.dial.reservations[+k]
+    for (const z of Object.values(x.dial.sessions)) if (z.current === +k && z.owner === r.by && ["reserved", "ringing"].includes(z.phase)) { z.current = undefined; z.phase = "ready"; z.status = "paused" } } }
+  for (const tk of x.tasks) if (tk.state === "Open" && tk.due <= t) {
+    tk.state = "Escalated"; tk.escalatedTo = tk.owner === 1 ? 2 : 1
+    x.notices.unshift({ id: "N" + (x.seq + x.notices.length + 1), t, to: tk.escalatedTo, request: tk.request, text: "Overdue: " + tk.text + " (not acknowledged by " + who(tk.owner) + ")", read: false })
+  }
+  for (const m of x.mail.outbox) if (m.state === "Queued" && t - m.t >= 1000) m.state = "Sent"
+}
+export const unreadFor = (x: Ext, who: number) => x.notices.filter(n => n.to === who && !n.read).length
+
+/* ---------------- email ---------------- */
+export const SENDERS: Record<string, string> = {
+  "andrew@lyon-sample.invalid": "Andrew (Lyon logistics)", "rep@lyon-sample.invalid": "Lyon sales rep", "buyer@client-sample.invalid": "Client contact",
+}
+const routeRe = /from\s+([A-Za-z .'-]+,\s*[A-Z]{2})\s+to\s+([A-Za-z .'-]+,\s*[A-Z]{2})/i
+export function parseInbound(body: string, subject: string) {
+  const text = subject + "\n" + body
+  const route = text.match(routeRe)
+  const code = (text.match(/\b([123])\/3\b/) || [])[0] as "1/3" | "2/3" | "3/3" | undefined
+  const model = text.match(/\b([A-Z]{1,4}[- ]?\d{2,4}[A-Z]{0,3}(?:\s?[A-Z]{0,2})?)\b/)?.[1]
+  return { from: route?.[1]?.trim(), to: route?.[2]?.trim(), code, model }
+}
+export function inboundCmd(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
+  const { t } = ctx, id = String(cmd.messageId || "").trim()
+  if (!id) throw Error("A message ID is required.")
+  const prior = x.mail.inbox.find(m => m.id === id)
+  if (x.mail.seen.includes(id) && prior) { prior.dupes++; return "Duplicate message ignored · no second draft" }
+  x.mail.seen.push(id)
+  const from = String(cmd.from || "").toLowerCase(), subject = String(cmd.subject || ""), body = String(cmd.body || "")
+  const rec: Inbound = { id, from, subject, body, t, kind: "Exception", dupes: 0 }
+  x.mail.inbox.unshift(rec)
+  if (!SENDERS[from]) { rec.reason = "Sender is not on the allowed list"; return "Held in the exception queue · unknown sender" }
+  const thread = subject.match(/\bR(\d{4})\b/)
+  const reply = cmd.inReplyTo && x.mail.inbox.find(m => m.id === cmd.inReplyTo && m.request)
+  const target = d.loads.find(l => (thread && l.id === +thread[1]) || (reply && l.id === reply.request))
+  if (target) { target.events.unshift({ time: t, text: "Email from " + SENDERS[from] + " · " + (body.trim().split("\n")[0] || subject).slice(0, 140) }); rec.kind = "Added to request"; rec.request = target.id; return "Matched " + ref(target.id) + " by thread" }
+  const p = parseInbound(body, subject)
+  if (!p.from || !p.to) { rec.reason = "No pickup and delivery city found"; return "Held in the exception queue · route missing" }
+  const priority = p.code || "3/3"
+  const id2 = Math.max(0, ...d.loads.map(l => l.id)) + 1
+  const l: Load = {
+    id: id2, code: priority, owner: 0, urgent: "", border: /\b(canada|canadian|border|ON|AB|SK|BC|QC|MB)\b/.test((p.to || "").split(",").pop() || "") !== /\b(ON|AB|SK|BC|QC|MB)\b/.test((p.from || "").split(",").pop() || ""),
+    units: [{ model: p.model || "Model to confirm", dimensions: "", weight: 0, drop: 1, size: undefined, evidence: "" }],
+    stops: [{ city: p.from, ramp: "Unknown" }, { city: p.to, ramp: "Unknown" }], notes: "Draft created from email " + id + ". Check every field before quoting.",
+    created: t, stage: "Sourcing", offers: [], done: [], events: [{ time: t, text: "Draft created from email · " + SENDERS[from] + " · priority " + priority }], service: { photos: [""].map(() => "Missing" as const), packet: false, calls: [], requester: SENDERS[from] },
+  }
+  d.loads.unshift(l); rec.kind = "Draft created"; rec.request = l.id
+  x.tasks.unshift({ id: "T" + (x.tasks.length + 1), request: l.id, owner: 1, kind: "Assignment", text: ref(l.id) + " needs an owner", due: t + 30 * MIN, state: "Open", created: t })
+  return "Draft " + ref(l.id) + " created · priority " + priority
+}
+
+export function resolveException(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
+  const m = x.mail.inbox.find(m => m.id === cmd.messageId && m.kind === "Exception")
+  if (!m) throw Error("That message is not in the exception queue.")
+  if (cmd.action === "dismiss") { m.kind = "Duplicate ignored"; m.reason = "Dismissed by " + who(ctx.actor); return "Dismissed" }
+  const l = d.loads.find(l => l.id === cmd.request && active(l)); if (!l) throw Error("Choose an active request.")
+  l.events.unshift({ time: ctx.t, text: "Email attached by " + who(ctx.actor) + " · " + m.subject }); m.kind = "Added to request"; m.request = l.id; m.reason = undefined
+  return "Attached to " + ref(l.id)
+}
+
+/* ---- outbound carrier messages: one private message and one thread per dispatcher ---- */
+export function carrierMessages(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
+  const l = d.loads.find(l => l.id === cmd.request && active(l)); if (!l) throw Error("Select an active request.")
+  if (x.mail.hold.includes(l.id)) throw Error("Outreach is on hold for this request.")
+  const ids: number[] = cmd.carriers || []; if (!ids.length) throw Error("Choose at least one carrier.")
+  let n = 0
+  for (const cid of ids) {
+    const c = d.carriers.find(k => k.id === cid); if (!c || c.blocked || !c.email) continue
+    if (x.mail.optOut.includes(c.email.toLowerCase())) continue
+    if (x.mail.outbox.some(m => m.request === l.id && m.carrier === cid && !["Stopped", "Bounced", "Failed"].includes(m.state))) continue
+    const seq = x.mail.outbox.length + 1
+    x.mail.outbox.unshift({ id: "M" + String(seq).padStart(4, "0"), thread: "TH-" + ref(l.id) + "-" + cid, request: l.id, carrier: cid, to: c.email,
+      subject: "Quote request " + ref(l.id) + " · " + lane(l), t: ctx.t, state: "Queued", attempts: 1,
+      body: "Hello " + (c.dispatcher || "dispatch") + ",\n\nWe are looking for a rate on " + l.units.length + " unit(s) from " + l.stops[0].city + " to " + l.stops.at(-1)!.city + (l.border ? " (cross-border)" : "") +
+        ".\nTerms: driver loads and unloads; blind shipment; BOL and stamped border documents required; dispatch and driver call both sites before arrival.\nPlease reply with your rate, equipment and ramp details.\n\nMatrix Transportation" })
+    n++
+  }
+  if (n) l.events.unshift({ time: ctx.t, text: n + " private carrier message(s) simulated" })
+  return n ? n + " private message(s) queued, one thread each" : "No new messages: carriers were blocked, opted out or already contacted"
+}
+export function mailInject(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
+  const m = x.mail.outbox.find(m => m.id === cmd.id); if (!m) throw Error("Unknown message.")
+  if (cmd.action === "retry") { if (!["Bounced", "Uncertain", "Failed"].includes(m.state)) throw Error("Only failed, bounced or uncertain messages can be retried."); m.attempts++; m.state = "Queued"; m.t = ctx.t; return "Retry queued (attempt " + m.attempts + ")" }
+  if (cmd.action === "reconcile") { if (m.state !== "Uncertain") throw Error("Nothing to reconcile."); m.state = cmd.result === "delivered" ? "Delivered" : "Failed"; return "Reconciled as " + m.state }
+  if (cmd.action === "reply") {
+    if (["Stopped", "Bounced", "Failed"].includes(m.state)) throw Error("This thread is closed.")
+    m.state = "Replied"; m.reply = String(cmd.text || "Rate to follow"); const l = d.loads.find(l => l.id === m.request); const c = d.carriers.find(k => k.id === m.carrier)
+    l?.events.unshift({ time: ctx.t, text: (c?.name || "Carrier") + " replied in its own thread · " + m.reply.slice(0, 120) }); return "Reply recorded in this carrier's thread only"
+  }
+  if (cmd.action === "optout") { const c = d.carriers.find(k => k.id === m.carrier); if (c) { x.mail.optOut.push(c.email.toLowerCase()); for (const o of x.mail.outbox) if (o.carrier === m.carrier && ["Queued", "Sent", "Delivered", "Uncertain"].includes(o.state)) o.state = "Stopped" } return "Opt-out recorded · outreach to this carrier stopped" }
+  if (["Bounced", "Uncertain", "Failed", "Delivered"].includes(cmd.action)) { if (m.state === "Replied") throw Error("Already replied."); m.state = cmd.action; m.note = cmd.action === "Bounced" ? "Mailbox rejected the message (simulated)" : cmd.action === "Uncertain" ? "Provider did not confirm delivery (simulated)" : undefined; return "Marked " + cmd.action }
+  throw Error("Unknown action.")
+}
+/** Stops live outreach when a request is held, cancelled or its plan changes. */
+export function stopOutreach(x: Ext, request: number, why: string): number {
+  let n = 0
+  for (const m of x.mail.outbox) if (m.request === request && ["Queued", "Sent", "Delivered", "Uncertain"].includes(m.state)) { m.state = "Stopped"; m.note = why; n++ }
+  return n
+}
+/** Leak audit: every message has exactly one recipient and mentions no other carrier. */
+export function leakAudit(x: Ext, d: Desk): string[] {
+  const bad: string[] = []
+  for (const m of x.mail.outbox) {
+    if (m.to.includes(",") || m.to.includes(";")) bad.push(m.id + " has more than one recipient")
+    for (const c of d.carriers) if (c.id !== m.carrier && (m.body.includes(c.name) || m.subject.includes(c.name))) bad.push(m.id + " names " + c.name)
+  }
+  return bad
+}
+
+/* ---------------- tasks and notices ---------------- */
+export function assignTask(x: Ext, l: Load, owner: number, ctx: Ctx) {
+  for (const k of x.tasks) if (k.request === l.id && k.kind === "Assignment" && ["Open", "Escalated"].includes(k.state)) k.state = "Done"
+  if (!owner) return
+  x.tasks.unshift({ id: "T" + (x.tasks.length + 1), request: l.id, owner, kind: "Assignment", text: ref(l.id) + " " + lane(l) + " is assigned to " + who(owner), due: ctx.t + 2 * HOUR, state: "Open", created: ctx.t })
+  x.notices.unshift({ id: "N" + (x.notices.length + 1), t: ctx.t, to: owner, request: l.id, text: "Assigned to you · " + ref(l.id) + " · " + lane(l) + ". Please acknowledge within 2 hours.", read: false })
+}
+export function taskCmd(x: Ext, cmd: any, ctx: Ctx): string {
+  if (cmd.type === "task.ack") {
+    const k = x.tasks.find(k => k.id === cmd.id); if (!k) throw Error("Unknown task.")
+    if (!["Open", "Escalated"].includes(k.state)) throw Error("Already handled.")
+    k.state = "Acknowledged"; return "Acknowledged"
+  }
+  if (cmd.type === "notice.read") { for (const n of x.notices) if (n.to === ctx.actor && (!cmd.id || n.id === cmd.id)) n.read = true; return "" }
+  throw Error("Unknown task command.")
+}
+
+/* ---------------- log ---------------- */
+export function logIt(x: Ext, ctx: Ctx, type: string, summary: string) {
+  x.seq++; x.log.unshift({ n: x.seq, t: ctx.t, actor: ctx.actor, type, summary }); if (x.log.length > 500) x.log.length = 500
+}
+export { clone }
