@@ -84,6 +84,8 @@ import {
   completePlan,
 } from "../lib/desk"
 import Dialler from "./dialler"
+import { CarrierCapabilities, Matches, OfferedTruck, EvidenceBadge, Legs } from "./carrierpanels"
+import { PerformanceDrill } from "./perfpanel"
 import { FilesRegistry, PhoneTask, Obligations, DocumentsWorklist } from "./docspanels"
 import { ReviewControls, Automation, BookingPanel, CarrierMessages, Notices } from "./opspanels"
 import { Machine } from "./equipment"
@@ -904,8 +906,8 @@ export default function App() {
                     onClick={() => editCarrier(c.id)}
                   >
                     <strong>
-                      {c.name}
-                      <small>{c.phone || "No phone"}</small>
+                      {c.name} <EvidenceBadge c={c} now={now} />
+                      <small>{c.dispatcher ? c.dispatcher + " · " : ""}{c.phone || "No phone"}</small>
                     </strong>
                     <span>
                       {c.lane || "Lane unknown"}
@@ -1023,7 +1025,7 @@ export default function App() {
               ) && <Empty>No matching evidence.</Empty>}
             </section>
           )}
-          {view === 5 && <Performance d={d} />}
+          {view === 5 && <PerformanceDrill d={d} now={now} open={(id)=>request(id)} />}
         </main>
       </section>
       {modal && (
@@ -1062,7 +1064,7 @@ export default function App() {
           close={dismiss}
         >
           {banner}
-          {modal==="library"&&<Library d={d} preview={()=>open("deck")} pick={plan=>{setFocus(0);setStarter(plan);open("edit")}}/>}
+          {modal==="library"&&<Library d={d} send={change} preview={()=>open("deck")} pick={plan=>{setFocus(0);setStarter(plan);open("edit")}}/>}
           {modal==="deck"&&<PairExample choose={plan=>{setFocus(0);setStarter(plan);open("edit")}}/>}
           {modal==="integration"&&<IntegrationPanel d={d} change={change}/>}
           {modal==="review"&&<ReviewControls d={d} now={now} who={who} send={change} setWho={n=>{operator.set(n);setWho(n)}} focus={focus} detail={detail} view={views[view]} close={dismiss}/>}
@@ -1302,7 +1304,10 @@ export default function App() {
             />
           )}
           {modal === "carrier" && (
-            <CarrierForm c={carrier} change={change} finish={dismiss} />
+            <>
+              <CarrierForm c={carrier} change={change} finish={dismiss} />
+              {carrier && <CarrierCapabilities c={carrier} d={d} now={now} send={change} />}
+            </>
           )}
           {modal === "call" && carrier && (
             <Call
@@ -1781,6 +1786,8 @@ function RateForm({ change, finish }: FormProps) {
         >
           <option>RFP</option>
           <option>Paid buy</option>
+          <option>Bid</option>
+          <option>Planning rate</option>
           <option>Public context</option>
         </select>
       </Field>
@@ -1931,7 +1938,7 @@ function Detail({
           </button>
         ))}
       </div>
-      {detail===4&&<DetailEquipment l={l} change={change} edit={()=>open("edit")}/>}
+      {detail===4&&<><DetailEquipment l={l} change={change} edit={()=>open("edit")}/><Legs l={l} d={d} send={change}/></>}
       {(detail===5||detail===6)&&<ServicePanel key={detail} l={l} change={change} files={detail===5}/>}
       {detail===5&&<><FilesRegistry l={l} d={d} now={now} send={change}/><details className="card padded"><summary><b>Carrier task · phone preview</b></summary><PhoneTask l={l} d={d} send={change}/></details></>}
       {detail===6&&<Obligations l={l} d={d} now={now} send={change}/>}
@@ -2201,10 +2208,10 @@ function Detail({
               ))}
             </>
           )}
-          <CarrierMessages l={l} d={d} now={now} send={change} />
+          <Matches l={l} d={d} now={now} send={change} /><CarrierMessages l={l} d={d} now={now} send={change} />
         </>
       )}
-      {detail === 2 && <><Pricing {...{ l, d, now, change, sd }} /><BookingPanel l={l} d={d} now={now} send={change} /></>}
+      {detail === 2 && <><Pricing {...{ l, d, now, change, sd }} /><BookingPanel l={l} d={d} now={now} send={change} /><OfferedTruck l={l} d={d} send={change} /></>}
       {detail === 3 && (
         <>
           {active(l) && (

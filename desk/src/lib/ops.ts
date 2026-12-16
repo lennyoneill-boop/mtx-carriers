@@ -31,10 +31,11 @@ export type Task = { id: string; request: number; owner: number; kind: "Assignme
 export type Notice = { id: string; t: number; to: number; text: string; request?: number; read: boolean }
 export type Doc = { id: string; request: number; kind: string; unit?: number; stop?: number; leg?: string; versions: { v: number; name: string; t: number; by: number }[]; state: "Missing" | "Received" | "Under review" | "Approved" | "Rejected" | "Replaced" }
 export type Planned = { request: number; rev: number; t: number; by: number; summary: string; hash: string }
+export type CustomModel = { key: string; label: string; make: string; model: string; kind: string; base?: string; spec?: { lengthIn: number; widthIn: number; heightIn: number; weightLb: number; title: string; note: string }; by: number; t: number; corrections: { t: number; by: number; field: string; old: string; next: string; reason: string }[] }
 export type Ext = {
   seq: number; log: { n: number; t: number; actor: number; type: string; summary: string }[]
   dial: Dial; mail: Mail; tasks: Task[]; notices: Notice[]; docs: Doc[]; revisions: Planned[]
-  scenario: string; feedback: string[]; arrivals?: Record<string, number>; reconciled?: Record<number, number>; schedule?: Record<number, number>; releases: Record<number, { by: number; t: number; rev: number }>; awards: Record<number, { t: number; rev: number }>; accepts: Record<number, { t: number; rev: number; carrier: number }>
+  models?: Record<string, CustomModel>; legs?: Record<number, { from: string; to: string; units: number[]; note: string }[]>; scenario: string; feedback: string[]; arrivals?: Record<string, number>; reconciled?: Record<number, number>; schedule?: Record<number, number>; releases: Record<number, { by: number; t: number; rev: number }>; awards: Record<number, { t: number; rev: number }>; accepts: Record<number, { t: number; rev: number; carrier: number }>
 }
 
 /* ---------------- synthetic contacts ---------------- */
@@ -414,4 +415,37 @@ export function obligations(x: Ext, d: Desk, t: number): Oblig[] {
     }))
   }
   return out
+}
+
+
+/* ---------------- equipment: controlled add and correct ---------------- */
+const nk = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "")
+export function equipCmd(x: Ext, cmd: any, ctx: Ctx): string {
+  const num = (v: any) => (v === "" || v === undefined || v === null ? 0 : Number(v))
+  const models = (x.models ||= {})
+  if (cmd.type === "equip.model") {
+    const make = String(cmd.make || "").trim().slice(0, 30), model = String(cmd.model || "").trim().slice(0, 40)
+    if (!make || !model) throw Error("Enter the make and model.")
+    const key = nk(make + model); if (models[key]) throw Error("That model is already in the library.")
+    const L = num(cmd.length), W = num(cmd.width), H = num(cmd.height), kg = num(cmd.weight)
+    if ([L, W, H, kg].some(v => !Number.isFinite(v) || v < 0 || v > 99999)) throw Error("Measurements must be positive numbers.")
+    const any = L || W || H || kg, src = String(cmd.source || "").trim().slice(0, 160)
+    if (any && src.length < 3) throw Error("Say where these measurements came from. Leave them blank if you do not have a source.")
+    if (any && !(L && W && H)) throw Error("Enter length, width and height together, or leave all three blank.")
+    models[key] = { key, label: make + " " + model, make, model, kind: String(cmd.kind || "unknown").slice(0, 20), spec: any ? { lengthIn: L, widthIn: W, heightIn: H, weightLb: kg, title: src, note: "Entered by " + who(ctx.actor) + ". Confirm on the actual unit." } : undefined, by: ctx.actor, t: ctx.t, corrections: [] }
+    return make + " " + model + " added" + (any ? "" : " without measurements")
+  }
+  if (cmd.type === "equip.correct") {
+    const key = String(cmd.key || ""), field = String(cmd.field || ""), reason = String(cmd.reason || "").trim().slice(0, 160)
+    const map: Record<string, keyof NonNullable<CustomModel["spec"]>> = { length: "lengthIn", width: "widthIn", height: "heightIn", weight: "weightLb" }
+    if (!map[field]) throw Error("Choose a measurement to correct.")
+    if (reason.length < 3) throw Error("Give the reason and source for the correction.")
+    const v = num(cmd.value); if (!(v > 0) || v > 99999) throw Error("Enter a positive number.")
+    const m = (models[key] ||= { key, label: String(cmd.label || key).slice(0, 80), make: "", model: "", kind: "unknown", base: key, by: ctx.actor, t: ctx.t, corrections: [] })
+    m.spec ||= { lengthIn: Number(cmd.current?.lengthIn) || 0, widthIn: Number(cmd.current?.widthIn) || 0, heightIn: Number(cmd.current?.heightIn) || 0, weightLb: Number(cmd.current?.weightLb) || 0, title: "Corrected by " + who(ctx.actor), note: reason }
+    const f = map[field]; const old = String((m.spec as any)[f] || ""); (m.spec as any)[f] = v; m.spec.note = reason
+    m.corrections.unshift({ t: ctx.t, by: ctx.actor, field, old, next: String(v), reason })
+    return field + " corrected to " + v + " in"
+  }
+  throw Error("Unknown equipment command.")
 }

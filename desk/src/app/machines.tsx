@@ -60,9 +60,16 @@ function saved(d:Desk):Option[]{
    return [{name:prior.model,kind:kindOf(prior),info:byName(prior.model),prior,city:l.stops[0]?.city,date:l.created,note:ref(l.id)}]
  }))
 }
+function withCustom(d:Desk):Option[]{
+ const ov=d.ext?.models||{}
+ const base=options.map(o=>o.info&&ov[o.info.id]?.spec&&!o.listing?{...o,info:{...o.info,spec:{...o.info.spec,...ov[o.info.id].spec}}}:o.info&&ov[o.info.id]?.spec?{...o,info:{...o.info,spec:{...o.info.spec,...ov[o.info.id].spec}}}:o)
+ const extra:Option[]=Object.values(ov).filter(m=>!m.base).map(m=>({name:m.label,kind:m.kind,note:"Added by your team",
+  info:{id:m.key,make:m.make,model:m.model,kind:m.kind,family:families[m.kind]||"",labelStatus:"custom",inventory:"",spec:m.spec?{...m.spec,url:null,altHeightIn:null,status:"entered",reviewed:""}:undefined} as any}))
+ return [...extra,...base]
+}
 function candidates(d:Desk,q:string,category="",source=""){
  const key=norm(q)
- let rows=[...saved(d),...options].filter(o=>{
+ let rows=[...saved(d),...withCustom(d)].filter(o=>{
   if(category&&category!==o.kind)return false
   if(source==="stock"&&!o.listing&&!o.prior?.stock)return false
   if(source==="ref"&&!o.info?.spec)return false
@@ -82,7 +89,7 @@ const tag=(o:Option)=> o.prior?[o.note,o.prior.stock,o.prior.serial].filter(Bool
 function SafeSource({href,children}:{href?:string|null;children:string}){
  return href?<a className="eq-source" href={href} target="_blank" rel="noopener noreferrer">{children} <ExternalLink/></a>:null
 }
-export function Library({d,pick,initial="",preview}:{d:Desk;pick:(v:Plan)=>void;initial?:string;preview:()=>void}){
+export function Library({d,pick,initial="",preview,send}:{d:Desk;pick:(v:Plan)=>void;initial?:string;preview:()=>void;send?:(cmd:any,msg?:string)=>Promise<boolean>}){
  const [q,Q]=useState(initial),[cat,C]=useState(""),[source,S]=useState(""),[item,I]=useState<Option>()
  const rows=useMemo(()=>candidates(d,q,cat,source),[d,q,cat,source])
  if(item){
@@ -93,6 +100,7 @@ export function Library({d,pick,initial="",preview}:{d:Desk;pick:(v:Plan)=>void;
    {item.city&&<div className="eq-note">Last listed at {item.city}. Confirm the yard before relying on this location.</div>}
    <div className="eq-buttons"><SafeSource href={item.info?.spec?.url}>Manufacturer reference</SafeSource><SafeSource href={item.listing?.url||item.info?.inventory}>Inventory reference</SafeSource></div>
    <button className="primary" onClick={()=>pick(newPlan([item]))}><Plus/> New request with this machine</button>
+   {send&&item.info&&<ModelCorrection item={item} d={d} send={send}/>}
    <small>{isFull(size)?"Measurements start unconfirmed. ":""}Saved requests add reusable records to this library.</small></>
  }
  return <>
@@ -103,6 +111,7 @@ export function Library({d,pick,initial="",preview}:{d:Desk;pick:(v:Plan)=>void;
   <select aria-label="Source" value={source} onChange={e=>S(e.target.value)}><option value="">All sources</option><option value="stock">Stock numbers</option><option value="ref">Manufacturer specs</option><option value="own">My saved units</option></select>
   </div>
   <div className="between"><small>{rows.length} matches</small><button className="text" onClick={preview}><Truck/> Try two machines</button></div>
+  {send&&<AddModel send={send}/>}
   {!rows.length&&<><p>No match. Add the model and choose an illustration when creating a request.</p><button className="btn" onClick={()=>pick(newPlan([{name:q,kind:"unknown"}]))}>Enter manually</button></>}
   <div className="eq-catalog">{rows.map((o,i)=><button className="eq-catalog-item" key={i} onClick={()=>I(o)}><Thumb u={{model:o.name,kind:o.kind}} large/><strong>{o.name}</strong><small>{families[o.kind]}</small><small className="eq-mark">{tag(o)}</small></button>)}</div>
  </>
@@ -381,4 +390,27 @@ export function PairExample({choose}:{choose:(p:Plan)=>void}){
   <small>Genie S-65 and Skyjack SJ7135RT · Example route and reference dimensions. Actual shipping weights and configuration require review.</small>
   <button className="primary" onClick={()=>choose(p)}><Plus/> Use in new request</button>
  </>
+}
+
+function AddModel({send}:{send:(cmd:any,msg?:string)=>Promise<boolean>}){
+ const [on,setOn]=useState(false),[f,F]=useState({make:"",model:"",kind:"unknown",length:"",width:"",height:"",weight:"",source:""})
+ const set=(k:string)=>(e:any)=>F({...f,[k]:e.target.value})
+ if(!on)return <button className="text" onClick={()=>setOn(true)}><Plus/> Add a model that is missing</button>
+ return <div className="inset"><strong>Add a model</strong><small>Leave measurements blank if you do not have a source. They are never filled in for you.</small>
+  <div className="two"><label className="field">Make<input value={f.make} onChange={set("make")}/></label><label className="field">Model<input value={f.model} onChange={set("model")}/></label></div>
+  <label className="field">Family<select value={f.kind} onChange={set("kind")}>{Object.entries(families).map(([id,s])=><option key={id} value={id}>{s}</option>)}</select></label>
+  <div className="two"><label className="field">Length (in)<input inputMode="decimal" value={f.length} onChange={set("length")}/></label><label className="field">Width (in)<input inputMode="decimal" value={f.width} onChange={set("width")}/></label>
+  <label className="field">Height (in)<input inputMode="decimal" value={f.height} onChange={set("height")}/></label><label className="field">Weight (lb)<input inputMode="decimal" value={f.weight} onChange={set("weight")}/></label></div>
+  <label className="field">Source of measurements<input value={f.source} placeholder="Spec sheet, tape measure at yard…" onChange={set("source")}/></label>
+  <div className="eq-buttons"><button className="primary" onClick={async()=>{if(await send({type:"equip.model",...f},"auto")){setOn(false);F({make:"",model:"",kind:"unknown",length:"",width:"",height:"",weight:"",source:""})}}}>Add to library</button><button className="text" onClick={()=>setOn(false)}>Cancel</button></div></div>
+}
+function ModelCorrection({item,d,send}:{item:Option;d:Desk;send:(cmd:any,msg?:string)=>Promise<boolean>}){
+ const [field,setField]=useState("length"),[value,setValue]=useState(""),[reason,setReason]=useState("")
+ const m=item.info&&d.ext?.models?.[item.info.id]
+ return <details className="eq-note"><summary>Correct a measurement{m?.corrections.length?" · "+m.corrections.length+" correction(s)":""}</summary>
+  <div className="two"><label className="field">Measurement<select value={field} onChange={e=>setField(e.target.value)}><option value="length">Length (in)</option><option value="width">Width (in)</option><option value="height">Height (in)</option><option value="weight">Weight (lb)</option></select></label>
+  <label className="field">New value<input inputMode="decimal" value={value} onChange={e=>setValue(e.target.value)}/></label></div>
+  <label className="field">Reason and source<input value={reason} placeholder="Measured on the unit at the yard…" onChange={e=>setReason(e.target.value)}/></label>
+  <button className="btn" onClick={()=>send({type:"equip.correct",key:item.info!.id,label:item.name,field,value:+value,reason,current:{lengthIn:item.info!.spec?.lengthIn,widthIn:item.info!.spec?.widthIn,heightIn:item.info!.spec?.heightIn,weightLb:item.info!.spec?.weightLb}},"auto")}>Save correction</button>
+  {m?.corrections.map((c,i)=><small key={i}>{c.field}: {c.old||"blank"} → {c.next} · {c.reason}</small>)}</details>
 }

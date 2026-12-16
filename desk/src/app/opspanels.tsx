@@ -127,13 +127,10 @@ export function BookingPanel({ l, d, now, send }: { l: Load; d: Desk; now: numbe
 /* ---------------- Carrier messaging (Sourcing tab) ---------------- */
 export function CarrierMessages({ l, d, now, send }: { l: Load; d: Desk; now: number; send: Send }) {
   const x = d.ext!, hold = x.mail.hold.includes(l.id), sent = x.mail.outbox.filter(m => m.request === l.id)
-  const [pick, setPick] = useState<number[]>([])
-  const cands = d.carriers.filter(c => !c.blocked && (!l.border || c.cross)).slice(0, 8)
   return <div className="card padded">
     <div className="between"><h3>Carrier messages</h3><label className="check"><input type="checkbox" checked={hold} onChange={e => send({ type: "mail.hold", id: l.id, on: e.target.checked }, "auto")} />Hold outreach</label></div>
     <small>One private message and thread per dispatcher. Nobody sees another carrier's name. Simulated only.</small>
-    {cands.map(c => <label className="check" key={c.id}><input type="checkbox" checked={pick.includes(c.id)} onChange={e => setPick(e.target.checked ? [...pick, c.id] : pick.filter(i => i !== c.id))} />{c.name} <small>{c.lane} · ramps {c.ramps.toLowerCase()}</small></label>)}
-    <div className="sim-actions"><button className="primary" disabled={!pick.length || hold} onClick={async () => { if (await send({ type: "mail.send", request: l.id, carriers: pick }, "auto")) setPick([]) }}><Send size={14} />Send {pick.length || ""} private message{pick.length === 1 ? "" : "s"}</button></div>
+    {!sent.length && <small>Choose carriers in the list above, then send.</small>}
     {sent.map(m => <div className="row static" key={m.id}><span><strong>{d.carriers.find(c => c.id === m.carrier)?.name}</strong><small>{m.id} · attempt {m.attempts} · {ago(m.t, now)}{m.note ? " · " + m.note : ""}</small></span><b className={"pill " + m.state}>{m.state}</b></div>)}
   </div>
 }

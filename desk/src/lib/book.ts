@@ -30,7 +30,9 @@ export function guard(d: Desk, l: Load, t: number): string[] {
   const q = l.quote && l.offers[l.quote.offer - 1]
   if (!q || !q.verified || !valid(q, t)) out.push("No current, verified cost behind the quote.")
   if (ac) { const c = d.carriers.find(c => c.id === ac.carrier); if (!c || c.blocked) out.push("The accepting carrier is on hold.")
-    else { if (requiresRamps(l) && c.ramps !== "Confirmed") out.push("Ramps are required and not confirmed for the accepting carrier."); if (l.border && !c.cross) out.push("This is a cross-border load and the carrier is not cleared for it.") } }
+    else { const off = (x as any).offered?.[l.id + "-" + c.id]
+      if (requiresRamps(l) && c.ramps !== "Confirmed") out.push("Ramps are required and not confirmed for the accepting carrier.")
+      else if (requiresRamps(l) && (!off || off.ramps !== "Confirmed")) out.push("The fleet claims ramps, but the truck offered for this load has not been confirmed with ramps."); if (l.border && !c.cross) out.push("This is a cross-border load and the carrier is not cleared for it.") } }
   if (l.border) { const b = (x as any).border?.[l.id]; if (!b || !b.scac || !b.pars || !b.poe) out.push("Border plan incomplete: SCAC, PARS and port of entry are needed."); else if (b.rev !== rev) out.push("The border plan was for an earlier plan revision.") }
   return out
 }
@@ -66,6 +68,21 @@ export function planCmd(x: Ext, cmd: any, ctx: Ctx, d: Desk): string {
         const why = cmd.to === "Booked" ? guard(d, k, ctx.t) : []
         if (why.length) blocked.push(ref(id) + ": " + why[0]); else { k.stage = cmd.to; k.events.unshift({ time: ctx.t, text: "Stage · " + cmd.to + " (bulk)" }); moved.push(ref(id)) } }
       return moved.length + " moved" + (blocked.length ? " · " + blocked.length + " blocked (" + blocked.join("; ") + ")" : "")
+    }
+    case "plan.legs": {
+      const legs = (cmd.legs || []) as { from: string; to: string; units: number[]; note?: string }[]
+      if (!legs.length || legs.length > 4) throw Error("Use one to four legs.")
+      for (let i = 0; i < legs.length; i++) {
+        if (!legs[i].from?.trim() || !legs[i].to?.trim()) throw Error("Every leg needs a start and an end.")
+        if (i && legs[i].from.trim().toLowerCase() !== legs[i - 1].to.trim().toLowerCase()) throw Error("Leg " + (i + 1) + " must start where leg " + i + " ends (the handoff point).")
+      }
+      if (legs[0].from.trim().toLowerCase() !== l.stops[0].city.toLowerCase() || legs.at(-1)!.to.trim().toLowerCase() !== l.stops.at(-1)!.city.toLowerCase()) throw Error("The legs must run from the pickup to the final delivery.")
+      const all = new Set(legs.flatMap(g => g.units)); if (l.units.some((_, i) => !all.has(i))) throw Error("Every unit needs a leg.")
+      ;(x.legs ||= {})[l.id] = legs.map(g => ({ from: g.from.trim(), to: g.to.trim(), units: [...g.units], note: String(g.note || "").slice(0, 120) }))
+      const n = Object.keys(x.releases).includes(String(l.id)) || x.awards[l.id] || x.accepts[l.id] ? 1 : 0
+      x.revisions.push({ request: l.id, rev: revOf(x, l.id) + 1, t: ctx.t, by: ctx.actor, summary: "Handoff legs: " + legs.map(g => g.from + " → " + g.to).join(", "), hash: planHash(l) + "legs" + JSON.stringify(legs) })
+      retireApprovals(x, l.id); l.offers = n ? l.offers : l.offers
+      l.events.unshift({ time: ctx.t, text: "Handoff legs saved (" + legs.length + ") · revision " + revOf(x, l.id) + (n ? " · release, award and acceptance retired" : "") }); return legs.length + " leg(s) saved"
     }
     case "plan.revision": return "Revision " + rev
   }

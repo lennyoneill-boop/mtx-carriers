@@ -5,11 +5,13 @@ import type { Desk } from "./desk.ts"
 import * as O from "./ops.ts"
 import * as B from "./book.ts"
 import { startScenario } from "./scenarios.ts"
+import { enrich } from "./match.ts"
 import type { Ctx } from "./ops.ts"
 export type { Ctx }
 
 export function fresh(t: number): Desk {
   const d = sample(t)
+  enrich(d.carriers, t)
   const x = O.emptyExt()
   // the first twelve dialler contacts are the twelve sample carriers
   d.carriers.forEach((c, i) => { const k = x.dial.contacts[i]; if (!k) return
@@ -18,7 +20,7 @@ export function fresh(t: number): Desk {
   return d
 }
 
-const OPS = /^(dial|mail|task|notice|doc|plan|scenario|feedback|clock|tick|review)\b/
+const OPS = /^(dial|mail|task|notice|doc|plan|scenario|feedback|clock|tick|review|carrier\.|equip\.)/
 export function run(prev: Desk, cmd: any, ctx: Ctx): Desk {
   const type: string = cmd?.type
   if (typeof type !== "string") throw Error("Unknown command.")
@@ -71,6 +73,24 @@ export function run(prev: Desk, cmd: any, ctx: Ctx): Desk {
     else { x.mail.hold = x.mail.hold.filter(i => i !== l.id); summary = "Hold released" }
   } else if (type.startsWith("task.") || type.startsWith("notice.")) {
     summary = O.taskCmd(x, cmd, ctx)
+  } else if (type.startsWith("equip.")) {
+    summary = O.equipCmd(x, cmd, ctx)
+  } else if (type === "carrier.update") {
+    const c = d.carriers.find(c => c.id === cmd.id); if (!c) throw Error("Select a carrier.")
+    const p = cmd.patch || {}
+    for (const k of ["dispatcher", "tz", "through", "frequency"]) if (typeof p[k] === "string") (c as any)[k] = p[k].trim().slice(0, 80)
+    if (Array.isArray(p.trailers)) c.trailers = p.trailers.slice(0, 8).map((t: any) => ({ type: String(t.type).slice(0, 30), ramps: ["Confirmed", "No ramps"].includes(t.ramps) ? t.ramps : "Unknown", ramp: String(t.ramp || "Unknown").slice(0, 40), units: Math.max(0, Math.min(99, Number(t.units) || 0)) }))
+    if (p.verified === null) delete c.verified
+    else if (p.verified) { const by = ["Leonard", "John Moran"].includes(p.verified.by) ? p.verified.by : O.who(ctx.actor) === "Lead operator" ? "Leonard" : "John Moran"
+      const src = ["Phone call", "Email", "Rate confirmation", "Dispatcher message (written)"].includes(p.verified.source) ? p.verified.source : "Phone call"
+      c.verified = { by, at: ctx.t, source: src, expires: ctx.t + 90 * 86400000 }; c.ramps = "Confirmed" }
+    if (Array.isArray(p.negative)) c.negative = p.negative.map((n: any) => String(n).slice(0, 120)).slice(0, 6)
+    summary = c.name + " profile updated"
+  } else if (type === "carrier.offered") {
+    const l = d.loads.find(l => l.id === cmd.request && active(l)); if (!l) throw Error("Select an active request.")
+    const c = d.carriers.find(c => c.id === cmd.carrier); if (!c) throw Error("Select a carrier.")
+    ;(x as any).offered ||= {}; (x as any).offered[l.id + "-" + c.id] = { trailer: String(cmd.trailer || "").slice(0, 40), ramps: cmd.ramps === "Confirmed" ? "Confirmed" : cmd.ramps === "No ramps" ? "No ramps" : "Unknown", t: ctx.t, by: ctx.actor }
+    l.events.unshift({ time: ctx.t, text: c.name + " offered " + (cmd.trailer || "a truck") + " · ramps " + String(cmd.ramps || "unknown").toLowerCase() + " (for this load)" }); summary = "Offered truck recorded"
   } else if (type.startsWith("doc.")) {
     summary = O.docCmd(x, cmd, ctx, d)
   } else if (type === "scenario") {

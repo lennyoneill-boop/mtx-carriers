@@ -105,6 +105,8 @@ test("booking is blocked until release, award, acceptance and border plan match 
   d = run(d, { type: "plan.accept", id: 1049 }, ctx(1, 3)); assert.throws(() => move(d), /Award/i)
   d = run(d, { type: "plan.award", id: 1049 }, ctx(1, 4)); assert.throws(() => move(d), /Border plan/i)
   d = run(d, { type: "plan.border", id: 1049, scac: "TEST", pars: "TEST1234", poe: "Sample POE" }, ctx(1, 5))
+  assert.ok(B.guard(d, d.loads.find(x => x.id === 1049), T0 + 6).some(r => /offered for this load/.test(r)))
+  d = run(d, { type: "carrier.offered", request: 1049, carrier: 1, trailer: "Step deck", ramps: "Confirmed" }, ctx(1, 5))
   const g = B.guard(d, d.loads.find(x => x.id === 1049), T0 + 6)
   // anything left must not be about approvals
   assert.ok(!g.some(r => /release|award|acceptance|Border/i.test(r)), g.join("|"))
@@ -140,4 +142,36 @@ test("overdue site calls escalate once", () => {
   let d = fresh(T0); const n = () => d.ext.tasks.filter(t => t.kind === "Check call").length
   d = run(d, { type: "tick", ms: 100 * 3600000 }, ctx(1, 100 * 3600000)); const first = n(); assert.ok(first > 0)
   d = run(d, { type: "tick", ms: 1000 }, ctx(1, 100 * 3600000 + 1000)); assert.equal(n(), first)
+})
+
+import { matchCarriers } from "../src/lib/match.ts"
+test("matching explains itself, excludes negative evidence and demotes expired evidence", () => {
+  const d = fresh(T0), l = d.loads.find(l => l.id === 1049), m = matchCarriers(d, l, T0)
+  assert.ok(m[0].reasons.length > 0 && !m[0].excluded)
+  const x = m.find(z => z.c.id === 10); assert.ok(x.excluded && /ramps/i.test(x.excluded))
+  const ex = m.find(z => z.cautions.some(c => /expired/.test(c))); assert.ok(ex)
+})
+
+test("equipment: measurements need a source, corrections need a reason, nothing is invented", () => {
+  let d = fresh(T0)
+  assert.throws(() => run(d, { type: "equip.model", make: "Acme", model: "X1", length: 100, width: 50, height: 60 }, ctx(1)), /source/i)
+  assert.throws(() => run(d, { type: "equip.model", make: "Acme", model: "X1", length: 100, source: "spec sheet" }, ctx(1)), /together/i)
+  d = run(d, { type: "equip.model", make: "Acme", model: "X1", kind: "tele" }, ctx(1)); assert.equal(d.ext.models.acmex1.spec, undefined)
+  assert.throws(() => run(d, { type: "equip.model", make: "Acme", model: "X1" }, ctx(1)), /already/)
+  assert.throws(() => run(d, { type: "equip.correct", key: "geniegth5519", field: "length", value: 150, reason: "" }, ctx(1)), /reason/i)
+  d = run(d, { type: "equip.correct", key: "geniegth5519", field: "length", value: 150, reason: "Measured at yard, stowed", current: { lengthIn: 147, widthIn: 71, heightIn: 78, weightLb: 10360 } }, ctx(1, 1))
+  assert.equal(d.ext.models.geniegth5519.corrections[0].old, "147")
+})
+
+test("margin math from the spec: 3,200 + 40 at 10% margin on sell gives 3,600 sell and 360 GP", async () => {
+  const { total } = await import("../src/lib/desk.ts")
+  const q = { offer: 1, buy: 3200, fees: 40, method: "Margin %", target: 10, basis: "x" }
+  assert.equal(total(q), 3600); assert.equal(total(q) - q.buy - q.fees, 360)
+})
+test("handoff legs must chain, cover the route and every unit", () => {
+  let d = fresh(T0); const l = d.loads.find(l => l.id === 1049)
+  const a = l.stops[0].city, z = l.stops.at(-1).city
+  assert.throws(() => run(d, { type: "plan.legs", id: 1049, legs: [{ from: a, to: "Chicago, IL", units: [0] }, { from: "Elsewhere", to: z, units: [0] }] }, ctx(1)), /handoff/i)
+  d = run(d, { type: "plan.legs", id: 1049, legs: [{ from: a, to: "Chicago, IL", units: [0] }, { from: "Chicago, IL", to: z, units: [0] }] }, ctx(1, 1))
+  assert.equal(d.ext.legs[1049].length, 2)
 })

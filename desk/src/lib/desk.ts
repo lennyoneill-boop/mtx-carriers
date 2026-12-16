@@ -110,7 +110,7 @@ const quote = z.object({
 const evidence = z.object({
   lane: label,
   model: label,
-  source: z.enum(["Paid buy", "RFP", "Public context"]),
+  source: z.enum(["Paid buy", "Bid", "Planning rate", "RFP", "Public context"]),
   buy: amount,
   when: z.string().date(),
   terms: label,
